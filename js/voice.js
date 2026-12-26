@@ -126,6 +126,8 @@
     const w = norm(text); if (w.length < 4) return false;
     return recent.some(r => { const set = new Set(r.w); const hit = w.filter(x => set.has(x)).length; return hit / w.length >= 0.6; });
   }
+  // When repeating what the page said is the right answer, the echo guard must not swallow it.
+  function forget() { recent.length = 0; }
   function pickVoice() {
     if (!('speechSynthesis' in window)) return;
     const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
@@ -236,5 +238,5 @@
     el.className = 'heard ' + (ok ? 'ok' : 'bad');
   }
 
-  BC.voice = { supported: !!SR, chessy, movey, isEcho, tokens, command, square, squares, colour, yesno, piece, move, speak, say, listen, start, stop, enabled, mount, heard, spellSquares };
+  BC.voice = { supported: !!SR, chessy, movey, isEcho, forget, tokens, command, square, squares, colour, yesno, piece, move, speak, say, listen, start, stop, enabled, mount, heard, spellSquares };
 })(window.BC = window.BC || {});

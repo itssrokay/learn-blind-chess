@@ -36,6 +36,7 @@
   /* ---------- saved in this browser ---------- */
   const KEY = 'blindchess.sight.v1', AID_IDS = ['none', 'grid', 'frozen'];
   const LEVELS = [[0, 'Very easy'], [1, 'Easy'], [3, 'Medium'], [5, 'Hard']];
+  const esc = t => String(t).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   let db = { runs: [], voice: false, aid: 'none', level: 1, game: null, repair: null };
   // A run: { day, aid, sight, asked }. The day is used up when the lights go out, whatever happens next.
   const good = r => r && typeof r.day === 'string' && Number.isInteger(r.sight) && r.sight >= 0 && r.sight <= 40 && AID_IDS.includes(r.aid);
@@ -46,7 +47,8 @@
     if (!g || !Array.isArray(g.moves) || !g.moves.length || g.moves.length % 2 || g.moves.length > 600) return null;
     const c = new Chess(); if (!g.moves.every(x => typeof x === 'string' && c.move(x)) || c.game_over()) return null;
     const int = (v, lo, hi, d) => Number.isInteger(v) && v >= lo && v <= hi ? v : d;
-    return { moves: g.moves, len: int(g.len, 1, 20, 3), slips: int(g.slips, 0, 9999, 0), strip: Array.isArray(g.strip) ? g.strip.map(x => x ? 1 : 0) : [], aid: AID_IDS.includes(g.aid) ? g.aid : 'none', level: LEVELS.some(x => x[0] === g.level) ? g.level : 1 };
+    return { moves: g.moves, len: int(g.len, 1, 20, 3), slips: int(g.slips, 0, 9999, 0), strip: Array.isArray(g.strip) ? g.strip.map(x => x ? 1 : 0) : [], aid: AID_IDS.includes(g.aid) ? g.aid : 'none', level: LEVELS.some(x => x[0] === g.level) ? g.level : 1,
+      tries: (Array.isArray(g.tries) ? g.tries : []).filter(t => t && Number.isInteger(t.ply) && t.ply >= 0 && t.ply < g.moves.length && ['dark', 'back'].includes(t.kind) && typeof t.name === 'string' && t.name.length < 12 && typeof t.why === 'string' && t.why.length < 200).slice(0, 500).map(t => ({ ply: t.ply, kind: t.kind, name: t.name, why: t.why, from: SQUARES.includes(t.from) ? t.from : null, to: SQUARES.includes(t.to) ? t.to : null })) };
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (e) { return false; } };
   // Another tab may have saved since: take its runs before changing ours.
@@ -82,7 +84,7 @@
 
   /* ---------- the current run ---------- */
   let R = null;
-  function newRun(o) { R = Object.assign({ moves: [], boards: [first()], ply: 0, start: 0, cleared: 0, wrongAll: [], strip: [], over: false }, o); return R; }
+  function newRun(o) { R = Object.assign({ moves: [], boards: [first()], ply: 0, start: 0, cleared: 0, wrongAll: [], tries: [], strip: [], over: false }, o); return R; }
   function push(m) { R.moves.push(m); R.boards.push(advance(R.boards[R.boards.length - 1], m)); }
 
   /* Four questions in random order: something new, something new or old, something old, and one "where is it now".
@@ -105,6 +107,13 @@
     return out;
   }
 
+  // Two more about a moment earlier in the stretch: "What was on g4 after move 6?"
+  function pastQuestions(from, to) {
+    if (to - from < 6) return [];
+    const at = from + 2 * (1 + Math.floor(Math.random() * ((to - from) / 2 - 2))), l = questions(from, at);
+    return [l.find(q => q.kind === 'where' && q.truth !== q.home) || l.find(q => q.kind === 'what' && q.truth), l.find(q => q.kind === 'what' && R.boards[to][q.sq] !== R.boards[at][q.sq]) || l.filter(q => q.kind === 'what').pop()].filter((q, i, a) => q && a.indexOf(q) === i).map(q => Object.assign({ at: at }, q));
+  }
+
   /* When did the answer stop being true? That is the change the learner missed. */
   function diagnose(q, ans, ply) {
     const B = R.boards, is = k => q.kind === 'what' ? (B[k][q.sq] ? B[k][q.sq].p : '') === ans : (find(B[k], q.id) || 'captured') === ans;
@@ -119,6 +128,7 @@
     return { ply: null, stale: false, text: saw + '. Nothing has changed there all game. ' + fact(q, ply) };
   }
   function fact(q, ply) {
+    if (q.at) return 'After move ' + moveNo(q.at) + ', ' + (q.kind === 'what' ? q.sq + (q.truth ? ' held ' + a(q.truth) : ' was empty') : 'the ' + label(q.p) + ' from ' + q.home + (q.truth === 'captured' ? ' was captured' : q.truth === q.home ? ' was still at home' : ' was on ' + q.truth)) + '.';
     if (q.kind === 'what') return 'Now ' + q.sq + (q.truth ? ' holds ' + a(q.truth) : ' is empty') + '.';
     return cap('the ' + label(q.p) + ' from ' + q.home) + (q.end && q.end !== q.p ? ', now a ' + NAME[q.end[1].toLowerCase()] + ',' : '') + (q.truth === 'captured' ? ' was captured' : q.truth === q.home ? ' is still at home' : ' is on ' + q.truth) + '.';
   }
@@ -129,7 +139,7 @@
     o = o || {}; const T = o.click ? 'button' : 'div';
     return '<div class="bdw"><div class="bd ' + (o.cls || '') + '" ' + (o.click ? 'role="group" aria-label="Board: choose a square. Arrow keys move around it."' : 'role="img" aria-label="' + (o.alt || 'Chess board') + (b ? '. ' + pieces(b) : '') + '"') + '>' + SQUARES.map((s, i) => {
       const p = b && b[s] && b[s].p, d = (FILES.indexOf(s[0]) + +s[1]) % 2 === 1;
-      return '<' + T + (o.click ? ' type="button" data-sq="' + s + '" aria-label="' + s + '" tabindex="' + (s === 'a1' ? 0 : -1) + '"' : '') + ' class="sq' + (d ? ' d' : '') + (o.mark && o.mark.includes(s) ? ' m' : '') + (o.ring && o.ring.includes(s) ? ' x' : '') + '" style="--o:' + (o.fade ? Math.max(0, (Math.floor(i / 8) - 1) / 6).toFixed(2) : 1) + '">' + (p ? pic(p) : '') +
+      return '<' + T + (o.click ? ' type="button" data-sq="' + s + '" aria-label="' + s + '" tabindex="' + (s === 'a1' ? 0 : -1) + '"' : '') + ' class="sq' + (d ? ' d' : '') + (o.mark && o.mark.includes(s) ? ' m' : '') + (o.ring && o.ring.includes(s) ? ' x' : '') + (o.bad && o.bad.includes(s) ? ' bad' : '') + '" style="--o:' + (o.fade ? Math.max(0, (Math.floor(i / 8) - 1) / 6).toFixed(2) : 1) + '">' + (p ? pic(p) : '') +
         (s[0] === 'a' ? '<i class="r">' + s[1] + '</i>' : '') + (s[1] === '1' ? '<i class="f">' + s[0] + '</i>' : '') + '</' + T + '>';
     }).join('') + '</div></div>';
   }
@@ -172,7 +182,7 @@
       '<section class="hero" id="top"><div><h1 data-focus>How far can you see?</h1><p>A real game is read to you, one move at a time, with the board hidden. Go as far as you can. Then see the exact move where your picture broke.</p>' +
       '<button class="go big" id="daily">' + (done ? 'Play today’s game again' : 'Play today’s game') + '</button></div>' + board(b, { cls: 'fade', fade: true, alt: 'A chess position whose far side fades away' }) + '</section></div>' +
       '<section class="today"><div class="w"><h2>Two ways to go dark</h2><ul class="plan"><li><h3>Follow today’s game</h3><p>The same game for everyone, every day. Four quick questions at each check. ' + (done ? 'You’ve used today’s counted try, so this one is practice.' : 'About five minutes.') + '</p><button id="daily2">' + (done ? 'Practise it again' : 'Follow the game') + '</button></li>' +
-      '<li><h3>Play the computer blind</h3><p>You play White. After each stretch the lights come on and you see what you got wrong. Get it right and the next stretch grows.</p>' + seg('len', 'First stretch', [[2, '2 moves'], [3, '3 moves'], [5, '5 moves'], [8, '8 moves']], 3) + seg('level', 'Computer strength', LEVELS, db.level) + '<div class="row">' + (db.game ? '<button class="go" id="resume">Go on from move ' + (db.game.moves.length / 2 + 1) + '</button>' : '') + '<button id="blind">' + (db.game ? 'Start a new game' : 'Play the computer') + '</button></div></li>' +
+      '<li><h3>Play the computer blind</h3><p>You play White. After each stretch you play the moves back on a board, answer a few questions, then walk through the game with every wrong try marked.</p>' + seg('len', 'First stretch', [[2, '2 moves'], [3, '3 moves'], [5, '5 moves'], [8, '8 moves']], 3) + seg('level', 'Computer strength', LEVELS, db.level) + '<div class="row">' + (db.game ? '<button class="go" id="resume">Go on from move ' + (db.game.moves.length / 2 + 1) + '</button>' : '') + '<button id="blind">' + (db.game ? 'Start a new game' : 'Play the computer') + '</button></div></li>' +
       '<li class="warm"><div><h3>Something easier first: play it back</h3><p>Watch a short game with the pieces showing, then play the same moves on the board yourself. It starts at 2 moves and grows to 20.</p></div><a class="btn" href="drill.html?d=replay">Watch a short game</a></li></ul>' +
       '<p class="more">Rather practise a clean finish? Mate blind <a href="play.html?start=kq">with the queen</a> or <a href="play.html?start=kr">with the rook</a>. For a clock, peeks and the black pieces, set up a <a href="play.html?start=full">full blind game</a>. If you don’t yet know where f6 is, <a href="drill.html?d=find">learn the squares first</a>.</p></div></section>' +
       '<section class="road" id="road"><div class="w"><h2>Your road is 40 moves long</h2><div class="sight">' + (s === null ? '<span>Play today’s game with nothing on screen and your first number appears here. It is called Sight: how many moves you can follow before your picture breaks.</span>' : '<b>' + s + '</b><span>Your Sight: how many moves you can follow with nothing on screen. ' + (nc === 3 ? 'It is the middle of your last three counted games, so one lucky or bad day barely moves it.' : 'So far it comes from ' + plural(nc, 'game') + '. After three it settles down.') + '</span>') + '</div><ol class="stages">' +
@@ -223,10 +233,10 @@
   }
 
   /* ---------- a check ---------- */
-  function check(from, to) { R.qs = questions(from, to); R.qi = 0; R.ans = []; R.checkAt = to; record(true); ask(); }
+  function check(from, to) { R.qs = questions(from, to).concat(R.mode === 'play' ? pastQuestions(from, to) : []); R.qi = 0; R.ans = []; R.checkAt = to; record(true); ask(); }
   function ask() {
-    const q = R.qs[R.qi], what = q.kind === 'what', text = what ? 'What is on ' + q.sq + ' now?' : 'Where is the ' + label(q.p) + (R.start ? ' that was on ' + q.home + ' when the lights went out?' : ' that started on ' + q.home + '?');
-    view('<div class="stage">' + bar('Question ' + (R.qi + 1) + ' of ' + R.qs.length + ', move ' + moveNo(R.checkAt), 100 * R.qi / R.qs.length) + '<div class="duo solo ans"><div><div class="ask" role="heading" aria-level="1" data-focus>' + text + '</div>' +
+    const q = R.qs[R.qi], what = q.kind === 'what', when = q.at ? ' after move ' + moveNo(q.at) + '?' : '', text = what ? (q.at ? 'What was on ' + q.sq + when : 'What is on ' + q.sq + ' now?') : q.at ? 'Where was the ' + label(q.p) + ' that ' + (R.start ? 'stood on ' + q.home + ' when the lights went out,' : 'started on ' + q.home + ',') + when : 'Where is the ' + label(q.p) + (R.start ? ' that was on ' + q.home + ' when the lights went out?' : ' that started on ' + q.home + '?');
+    view('<div class="stage">' + bar('Question ' + (R.qi + 1) + ' of ' + R.qs.length + ', move ' + moveNo(q.at || R.checkAt), 100 * R.qi / R.qs.length) + '<div class="duo solo ans"><div><div class="ask" role="heading" aria-level="1" data-focus>' + text + '</div>' +
       (what ? '<div class="pick">' + 'wb'.split('').map(c => 'KQRBNP'.split('').map(p => '<button type="button" data-a="' + c + p + '" aria-label="' + cap(label(c + p)) + '">' + pic(c + p) + '</button>').join('')).join('') + '<button type="button" class="wide" data-a="">It’s empty</button></div>'
         : board(null, { click: true }) + '<div class="row" style="margin-top:14px"><button type="button" data-sq="captured">It was captured</button></div>') + '<p class="heard" id="heard"></p></div></div></div>', true, what ? null : gridKeys, { answer: t => heardAnswer(t, what) });
     speak(text); on('[data-a]', e => answer(e.dataset.a)); on('[data-sq]', e => answer(e.dataset.sq)); on('#quit', () => finish(false));
@@ -244,7 +254,7 @@
   }
   function answer(v) {
     const q = R.qs[R.qi], ok = v === q.truth; R.ans.push({ q: q, v: v, ok: ok });
-    if (!ok) R.wrongAll.push(Object.assign({ q: q, v: v, at: R.checkAt }, diagnose(q, v, R.checkAt)));
+    if (!ok) R.wrongAll.push(Object.assign({ q: q, v: v, at: R.checkAt }, diagnose(q, v, q.at || R.checkAt)));
     if (++R.qi < R.qs.length) return ask();
     checked();
   }
@@ -252,12 +262,85 @@
     const bad = R.ans.filter(x => !x.ok), good = R.ans.length - bad.length, pass = bad.length <= 1;
     R.strip.push(pass ? 1 : 0);
     if (pass && R.mode === 'follow') { R.cleared = (R.checkAt - R.start) / 2; record(true); }
-    if (R.mode === 'play') { R.passed = pass; return stretchDone(); }
+    if (R.mode === 'play') { const b = R.back; R.passed = pass && (!b || b.first >= .7 * b.total); return R.outcome || R.stopping ? finish(false) : stretchDone(); }
     if (!pass) return finish(true);
     if (R.checkAt >= R.moves.length) return finish(false);
     const go = () => { R.last = R.checkAt; step(); };
     view('<div class="stage">' + bar('Move ' + moveNo(R.checkAt), 100) + '<div class="duo solo"><div><div class="said" role="heading" aria-level="1" data-focus>' + good + ' of ' + R.ans.length + '</div><p class="words">' + (bad.length ? 'Fix this in your picture and go on: ' + fact(bad[0].q) : 'Your picture is clean at move ' + moveNo(R.checkAt) + '.') + '</p><button class="go big" id="nx">Go on</button></div></div></div>', true, forward(go), { next: go });
     speak(bad.length ? fact(bad[0].q) + ' Say next to go on.' : 'Clean. Say next to go on.'); on('#nx', go); on('#quit', () => finish(false));
+  }
+
+  /* ---------- play it back: the moves of the stretch, on a board, for both sides ---------- */
+  function rebuild(from, to, o) {
+    const g = new Chess(R.fen0); R.moves.slice(0, from).forEach(m => g.move(m.san));
+    const run = R, B = { first: 0, total: to - from }; let p = from, miss = 0, sel = null, last = null, drag = null, skip = false, over = false;
+    view('<div class="stage"><div class="bar"><span>' + o.bar + '</span><span class="right"><span id="vslot"></span><button class="plain" id="quit">' + o.skip + '</button></span></div><div class="duo review"><div id="rb"></div><div><h2 data-focus>' + o.title + '</h2><p style="margin:10px 0 14px">You play both sides. Tap a piece and then its square, drag it, or type the move.</p><p class="turn" id="rt"></p><p class="msg" id="msg" role="status"></p>' +
+      '<div id="rc"><form class="row" id="rf" autocomplete="off"><input class="typed" id="ri" maxlength="8" placeholder="Nf3" aria-label="Type the move" spellcheck="false" autocapitalize="off"><button type="submit">Play</button><button type="button" class="plain" id="rs">Show me this move</button></form></div><p class="heard" id="heard"></p></div></div></div>', false, e => {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (/^Arrow/.test(e.key)) gridKeys(e); else if (/^[a-hNBRQKO]$/.test(e.key) && $('#ri')) $('#ri').focus();
+    }, { answer: t => { if (over) return false; if (/\b(show me|help)\b/i.test(t)) { wrong(null, null, null, true); return true; } const hit = V.move(t).map(x => BC.moves.parse(g, x)).find(x => x.move); if (!hit) return false; go(hit.move.from, hit.move.to); return true; }, next: () => { if (over) o.then(B); } });
+    const box = $('#rb'), msg = (t, bad) => { $('#msg').textContent = t; $('#msg').classList.toggle('bad', !!bad); };
+    const draw = () => {
+      const had = box.contains(document.activeElement);
+      box.innerHTML = board(R.boards[p], { click: !over, mark: sel ? [sel] : last ? [last.from, last.to] : [], alt: 'The position' });
+      if (had && last && !over) { const b = box.querySelector('[data-sq="' + last.to + '"]'); if (b) b.focus({ preventScroll: true }); }
+      $('#rt').textContent = over ? '' : 'Move ' + moveNo(p + 1) + ', ' + (p % 2 ? 'Black' : 'White') + ' to play';
+    };
+    const next = () => { last = R.moves[p]; g.move(last.san); p++; miss = 0; sel = null; if (p >= to) end(); draw(); };
+    const go = (f, t, pr) => {
+      const m = R.moves[p]; sel = null;
+      if (f === m.from && t === m.to && (!pr || pr === m.promotion)) { if (!miss) B.first++; msg(m.san + ' is right.'); next(); return; }
+      const x = g.moves({ verbose: true }).find(y => y.from === f && y.to === t);
+      if (!x) { msg('That move isn’t possible here.', true); draw(); return; }
+      wrong(x.san, f, t);
+    };
+    // One second chance, then the move is shown and the game goes on.
+    const wrong = (san, f, t, asked) => {
+      const m = R.moves[p]; if (san) R.tries.push({ ply: p, kind: 'back', name: san, from: f, to: t, why: 'The game went ' + m.san + '.' });
+      miss++; if (!asked && miss < 2) { msg(san + ' wasn’t played here. One more try.', true); draw(); if (free()) V.speak('Not that one. Try again.'); return; }
+      msg((p % 2 ? 'Black' : 'White') + ' played ' + m.san + '.' + (p + 1 < to ? ' Go on from here.' : ''), true); if (free()) V.speak('It was ' + words(m)); next();
+    };
+    const end = () => { over = true; $('#rc').innerHTML = '<p class="words">' + B.first + ' of ' + plural(B.total, 'move') + ' right first time.</p><button class="go big" id="nx">' + o.go + '</button>'; $('#nx').onclick = () => o.then(B); $('#nx').focus({ preventScroll: true }); speak(B.first + ' of ' + B.total + ' right first time. Say next.'); };
+    const mine = s => R.boards[p][s] && R.boards[p][s].p[0] === g.turn();
+    box.addEventListener('click', e => {
+      const el = e.target.closest('[data-sq]'); if (!el || over || skip) return; const s = el.dataset.sq, castle = sel && mine(s) && R.boards[p][s].p[1] === 'R' && R.boards[p][sel].p[1] === 'K';
+      if (!sel || (mine(s) && !castle)) { if (!mine(s)) return msg(R.boards[p][s] ? 'It is ' + (p % 2 ? 'Black' : 'White') + '’s move.' : 'Tap the piece first.', true); sel = sel === s ? null : s; draw(); const b = box.querySelector('[data-sq="' + s + '"]'); if (b) b.focus({ preventScroll: true }); return; }
+      go(sel, castle ? (s[0] === 'h' ? 'g' : 'c') + s[1] : s);
+    });
+    const drop = () => { if (drag) { drag.svg.style.transform = ''; drag.el.style.zIndex = ''; box.classList.remove('dragging'); } drag = null; };
+    box.addEventListener('pointerdown', e => { skip = false; const el = e.target.closest('[data-sq]'); if (e.pointerType === 'touch' || e.button || over || !el || !mine(el.dataset.sq)) return; drag = { el: el, svg: el.querySelector('svg'), x: e.clientX, y: e.clientY }; });
+    box.addEventListener('pointermove', e => { if (!drag) return; if (!e.buttons) return drop(); const x = e.clientX - drag.x, y = e.clientY - drag.y; if (Math.abs(x) + Math.abs(y) < 5) return; box.classList.add('dragging'); drag.el.style.zIndex = 4; drag.svg.style.transform = 'translate(' + x + 'px,' + y + 'px)'; });
+    box.addEventListener('pointerup', e => { const d = drag; drop(); if (!d) return; const at = document.elementFromPoint(e.clientX, e.clientY), t = at && at.closest('#rb [data-sq]'); if (!t || t === d.el) return; skip = true; setTimeout(() => { skip = false; }, 0); go(d.el.dataset.sq, t.dataset.sq); });
+    box.addEventListener('pointerleave', drop);
+    $('#rf').onsubmit = e => { e.preventDefault(); const i = $('#ri'), v = i.value; if (!v.trim()) return; i.value = ''; const x = BC.moves.parse(g, v); if (x.move) go(x.move.from, x.move.to, x.move.promotion); else msg(x.ambiguous ? 'Two pieces can go to ' + x.to + '. Add where it comes from, like ' + x.piece.toUpperCase() + x.ambiguous[0].from + x.to + '.' : x.illegal ? 'That move isn’t possible here.' : 'Can’t read that. Write moves like e4, Nf3 or O-O.', true); };
+    $('#rs').onclick = () => wrong(null, null, null, true); on('#quit', () => { if (R === run) o.quit(); });
+    V.forget(); draw(); speak(o.title + '. You play both sides.');
+  }
+
+  /* ---------- walk through the game: board, slider, arrow keys and the move list with every wrong try ---------- */
+  const walkBar = (min, max) => max > min ? '<div class="walk"><button id="bk" aria-label="One move back">Back</button><input type="range" id="sl" min="' + min + '" max="' + max + '" value="' + max + '" aria-label="Walk through the moves"><button id="fw" aria-label="One move on">On</button></div>' : '';
+  function moveList(min, max) {
+    const t = R.tries || [], tried = p => t.map((x, i) => x.ply === p ? '<button class="try" data-t="' + i + '">✕ ' + (x.kind === 'dark' ? 'You tried ' : 'Played back as ') + esc(x.name) + '</button>' : '').join(''); let out = '';
+    for (let p = min - min % 2; p < max; p += 2) out += '<li><b>' + moveNo(p + 1) + '.</b>' + [p, p + 1].map(q => q < min || q >= max ? '<span></span>' : '<button class="mv" data-p="' + (q + 1) + '">' + R.moves[q].san + '</button>').join('') + tried(p) + tried(p + 1) + '</li>';
+    if (max % 2 === 0) { const e = tried(max); if (e) out += '<li><b>' + moveNo(max + 1) + '.</b>' + e + '</li>'; }
+    return '<h3 class="mlh">Moves' + (t.length ? ', with your wrong tries' : '') + '</h3><ol class="ml" id="ml" tabindex="0" aria-label="Moves of the game">' + out + '</ol>';
+  }
+  function walker(o) {
+    let cur = o.at;
+    const draw = tr => {
+      const m = R.moves[cur - 1], t = tr === undefined ? null : R.tries[tr];
+      $('#wt').textContent = t ? 'Move ' + moveNo(t.ply + 1) + ': ' + (t.kind === 'dark' ? 'you tried ' : 'you played it back as ') + t.name : cur > o.min ? (cur === o.at ? (o.now || 'The board now') + ', after ' : 'Move ' + moveNo(cur) + ', ' + (m.color === 'w' ? 'White: ' : 'Black: ')) + m.san : o.min ? 'Before the lights went out' : 'The start of the game';
+      const note = $('#wn'); if (note) note.textContent = t ? t.why : '';
+      $('#wb').innerHTML = board(R.boards[cur], { bad: t && t.to ? [t.to] : [], mark: t ? (t.from ? [t.from] : []) : cur === o.at && o.diff.length ? o.diff : cur > o.min ? [m.from, m.to] : [], alt: 'The real board' });
+      const sl = $('#sl'); if (sl) { sl.value = cur; sl.setAttribute('aria-valuetext', $('#wt').textContent); }
+      const l = $('#ml'); if (l) { l.querySelectorAll('button').forEach(b => { if (tr === undefined ? +b.dataset.p === cur : +b.dataset.t === tr) { b.setAttribute('aria-current', 'true'); const y = b.offsetTop - l.offsetTop; if (y < l.scrollTop || y > l.scrollTop + l.clientHeight - 48) l.scrollTop = y - l.clientHeight / 2; } else b.removeAttribute('aria-current'); }); }
+    };
+    const go = p => { cur = Math.max(o.min, Math.min(o.at, p)); draw(); };
+    if ($('#sl')) { $('#sl').addEventListener('input', e => go(+e.target.value)); $('#bk').onclick = () => go(cur - 1); $('#fw').onclick = () => go(cur + 1); }
+    app.querySelectorAll('#ml [data-p]').forEach(b => { b.onclick = () => go(+b.dataset.p); });
+    app.querySelectorAll('#ml [data-t]').forEach(b => { b.onclick = () => { cur = R.tries[+b.dataset.t].ply; draw(+b.dataset.t); say($('#wt').textContent + '. ' + R.tries[+b.dataset.t].why); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'nearest' }); }; });
+    keys = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || document.activeElement === $('#sl')) return; e.preventDefault(); go(cur + d); };
+    draw(); return go;
   }
 
   /* ---------- result: the break ---------- */
@@ -275,34 +358,28 @@
     const big = play ? Math.ceil(R.moves.length / 2) : n;
     // "Your picture": the real position with the learner's wrong answers put back in.
     const mine = {}; Object.assign(mine, R.boards[at]);
-    now_.forEach(x => { if (x.q.kind === 'what') { if (x.v) mine[x.q.sq] = { id: '?', p: x.v }; else delete mine[x.q.sq]; } else { if (x.q.truth !== 'captured') delete mine[x.q.truth]; if (x.v !== 'captured') mine[x.v] = { id: '?', p: x.q.p }; } });
+    now_.filter(x => !x.q.at).forEach(x => { if (x.q.kind === 'what') { if (x.v) mine[x.q.sq] = { id: '?', p: x.v }; else delete mine[x.q.sq]; } else { if (x.q.truth !== 'captured') delete mine[x.q.truth]; if (x.v !== 'captured') mine[x.v] = { id: '?', p: x.q.p }; } });
     const diff = SQUARES.filter(s => (mine[s] ? mine[s].p : '') !== (R.boards[at][s] ? R.boards[at][s].p : ''));
-    let cur = at; const worst = br || now_[0] || (play && W[W.length - 1]), fix = worst && repairFor(worst);
+    const worst = br || now_[0] || (play && W[W.length - 1]), fix = worst && repairFor(worst);
     if (fix) { refresh(); db.repair = fix; save(); }
-    view('<div class="w res"><div class="bar"><span></span><button class="plain" id="hm">Home</button></div><div class="score"><b>' + big + '</b><div><h2 data-focus>' + cap(big === 1 ? h.replace('moves', 'move') : h) + '</h2><p>' + lead + '</p>' + (play && R.slips ? '<p>' + (R.slips === 1 ? '1 try' : R.slips + ' tries') + ' at a move that wasn’t possible.</p>' : '') + (strip ? '<p class="share" aria-label="' + R.strip.filter(Boolean).length + ' checks cleared of ' + R.strip.length + '">' + strip + '</p>' : '') +
+    view('<div class="w res"><div class="bar"><span></span><button class="plain" id="hm">Home</button></div><div class="score"><b>' + big + '</b><div><h2 data-focus>' + cap(big === 1 ? h.replace('moves', 'move') : h) + '</h2><p>' + lead + '</p>' + (play && R.slips ? '<p>' + (R.slips === 1 ? '1 try' : R.slips + ' tries') + ' at a move that wasn’t possible.</p>' : '') + (R.rebuilt ? '<p>You played back ' + R.rebuilt.first + ' of ' + plural(R.rebuilt.total, 'move') + ' right first time.</p>' : '') + (strip ? '<p class="share" aria-label="' + R.strip.filter(Boolean).length + ' checks cleared of ' + R.strip.length + '">' + strip + '</p>' : '') +
       '<p>' + (play ? '' : R.entry && R.aid === 'none' ? (!R.entry.asked ? 'You stopped before any question, so nothing was counted. Today’s try is used.' : R.saved ? 'Saved. Your Sight is now ' + sight() + '.' : 'This browser won’t let the page save, so your Sight will be gone when you leave.') : R.aid !== 'none' ? 'You had ' + (R.aid === 'grid' ? 'an empty' : 'a frozen') + ' board, so this doesn’t count towards your Sight.' : 'Practice run, so your Sight stays the same.') + '</p></div></div></div>' +
       '<section class="cmp"><div class="w"><h2>' + (diff.length ? 'What you saw and what was there' : 'Walk back through the game') + '</h2><div class="two"' + (diff.length ? '' : ' style="grid-template-columns:minmax(0,480px)"') + '>' +
       (diff.length ? '<div><h3>Your picture at move ' + moveNo(at) + '</h3>' + board(mine, { mark: diff, alt: 'Your picture. It differs on ' + diff.join(', ') }) + '</div>' : '') +
-      '<div><h3 id="wt"></h3><div id="wb"></div></div></div>' + (at > R.start ? '<div class="walk" style="max-width:960px"><button id="bk" aria-label="One move back">Back</button><input type="range" id="sl" min="' + R.start + '" max="' + at + '" value="' + at + '" aria-label="Walk through the moves"><button id="fw" aria-label="One move on">On</button></div>' : '') +
+      '<div><h3 id="wt"></h3><div id="wb"></div></div></div><p class="wn" id="wn" role="status"></p>' + walkBar(R.start, at) + (at > R.start ? moveList(R.start, at) : '') +
       (W.length ? '<ol class="miss">' + W.map((x, i) => '<li><p>' + x.text + '</p>' + (x.ply ? '<button data-j="' + i + '">Show me move ' + moveNo(x.ply) + '</button>' : '') + '</li>').join('') + '</ol>' : '') + '</div></section>' +
-      '<section class="next w"><h2>What now?</h2>' + (fix ? repairCard(fix) : '') + '<div class="row">' + (!play && br ? '<button class="go" id="re">Try again from just before the break</button>' : '') + (play && db.game && !R.outcome ? '<button class="go" id="rs">Go on with this game</button>' : '') + (play ? '<button id="pl">Play another</button>' : '<button' + (br ? '' : ' class="go"') + ' id="pl">Now play the computer blind</button>') + (R.daily && R.strip.length ? '<button id="cp">Copy my result</button>' : '') + '<button class="plain" id="hm2">Home</button></div></section>');
-    const draw = () => {
-      const m = R.moves[cur - 1];
-      $('#wt').textContent = cur > R.start ? (cur === at ? 'The real board at move ' + moveNo(cur) + ', after ' : 'Move ' + moveNo(cur) + ', ' + (m.color === 'w' ? 'White: ' : 'Black: ')) + m.san : 'Before the lights went out';
-      $('#wb').innerHTML = board(R.boards[cur], { mark: cur === at && diff.length ? diff : cur > R.start ? [m.from, m.to] : [], alt: 'The real board' }); const sl = $('#sl'); if (sl) { sl.value = cur; sl.setAttribute('aria-valuetext', $('#wt').textContent); }
-    };
-    draw(); if (db.voice || free()) { lastSaid = big + ' ' + h + '. ' + lead; V.speak(lastSaid); } on('#hm,#hm2', home);
-    const min = R.start, go = p => { cur = Math.max(R.start, Math.min(at, p)); draw(); };
-    if ($('#sl')) { $('#sl').addEventListener('input', e => go(+e.target.value)); on('#bk', () => go(cur - 1)); on('#fw', () => go(cur + 1)); }
+      '<section class="next w"><h2>What now?</h2>' + (fix ? repairCard(fix) : '') + '<div class="row">' + (at > R.start && !R.rebuilt ? '<button class="go" id="pb">Play the whole game back on the board</button>' : '') + (!play && br ? '<button class="go" id="re">Try again from just before the break</button>' : '') + (play && db.game && !R.outcome ? '<button class="go" id="rs">Go on with this game</button>' : '') + (play ? '<button id="pl">Play another</button>' : '<button' + (br ? '' : ' class="go"') + ' id="pl">Now play the computer blind</button>') + (R.daily && R.strip.length ? '<button id="cp">Copy my result</button>' : '') + '<button class="plain" id="hm2">Home</button></div></section>');
+    const go = walker({ min: R.start, at: at, diff: diff, now: 'The real board at move ' + moveNo(at) });
+    if (db.voice || free()) { lastSaid = big + ' ' + h + '. ' + lead; V.speak(lastSaid); } on('#hm,#hm2', home);
     on('[data-j]', e => { go(W[+e.dataset.j].ply); say($('#wt').textContent); $('#wt').scrollIntoView({ block: 'center' }); });
-    const gi = R.gi, from = R.start; on('#re', () => follow(gi, Math.max(0, from, 2 * Math.floor((br.ply - 1) / 2) - 2), false)); on('#rs', resume); on('#pl', () => blindIntro(3));
+    const gi = R.gi, from = R.start; on('#re', () => follow(gi, Math.max(0, from, 2 * Math.floor((br.ply - 1) / 2) - 2), false)); on('#pb', () => rebuild(R.start, at, { bar: 'The whole game', title: 'Play the game back', skip: 'Skip', go: 'Back to the result', quit: () => result(at, broke), then: b => { R.rebuilt = b; result(at, broke); } })); on('#rs', resume); on('#pl', () => blindIntro(3));
     on('#cp', e => { const t = 'Blind Chess, ' + today() + ': I held ' + plural(n, 'move') + (R.aid === 'none' ? ' with nothing on screen' : R.aid === 'grid' ? ' with an empty board' : ' with a frozen board') + (R.entry ? '. ' : ', in practice. ') + strip; const ok = () => { e.textContent = 'Copied'; }, no = () => { const p = document.createElement('p'); p.textContent = t; e.replaceWith(p); }; try { navigator.clipboard.writeText(t).then(ok, no); } catch (x) { no(); } });
   }
 
   /* ---------- play the computer blind ---------- */
   function blindIntro(len) {
     newRun({ mode: 'play', len: len, slips: 0, last: 0, frozen: 0, level: db.level }); R.game = new Chess();
-    intro('Play White, blind', 'The board disappears for ' + plural(len, 'move') + '. Then we check your picture and turn the lights back on.', R.boards[0], myTurn); playNote();
+    intro('Play White, blind', 'The board disappears for ' + plural(len, 'move') + '. Then you play it back on a board and answer a few questions.', R.boards[0], myTurn); playNote();
   }
   function playNote() {
     $('#aidnote').textContent = 'You enter moves on a pad, or say them with Hands-free on.'; app.querySelectorAll('[name=aid]').forEach(i => i.addEventListener('change', () => { $('#aidnote').textContent = i.value === 'none' ? 'Nothing on screen: the real thing.' : i.value === 'grid' ? 'An empty board to think on.' : 'The board freezes and stops updating. The gentlest way in.'; }));
@@ -315,7 +392,7 @@
       '<div class="msg" id="msg" role="status"></div><div class="pad" id="pad"><div class="pcs">' + 'pnbrqk'.split('').map(p => '<button data-p="' + p + '" aria-label="' + cap(NAME[p]) + '" aria-pressed="false">' + pic('w' + p.toUpperCase()) + '</button>').join('') + '</div><div>' + [...FILES].map(f => '<button data-f="' + f + '" aria-pressed="false">' + f + '</button>').join('') + '</div><div>' + [1, 2, 3, 4, 5, 6, 7, 8].map(r => '<button data-r="' + r + '" aria-pressed="false">' + r + '</button>').join('') + '</div><div class="act"><button data-c="O-O" aria-label="Castle king side">O-O</button><button data-c="O-O-O" aria-label="Castle queen side">O-O-O</button><button class="go" id="mv">Play</button></div></div><p class="heard" id="heard"></p></div></div></div>', true, padKeys, { answer: heardMove });
     if (note) $('#msg').textContent = note;
     if (last) { say('Black, ' + words(last)); speak(words(last)); }
-    on('[data-p]', e => set('piece', e.dataset.p)); on('[data-f]', e => set('file', e.dataset.f)); on('[data-r]', e => set('rank', e.dataset.r)); on('[data-c]', e => tryMove(e.dataset.c)); on('#mv', () => tryMove()); on('#quit', () => finish(false)); pad();
+    on('[data-p]', e => set('piece', e.dataset.p)); on('[data-f]', e => set('file', e.dataset.f)); on('[data-r]', e => set('rank', e.dataset.r)); on('[data-c]', e => tryMove(e.dataset.c)); on('#mv', () => tryMove()); on('#quit', stopGame); pad();
   }
   /* A spoken move waits three seconds, so a misheard one can be called off. */
   let countT = null, waiting = null;
@@ -332,7 +409,7 @@
       paint(); V.speak(words(m)); countT = setInterval(() => { if (--n) $('.count').textContent = n; else { stopCount(); played(m); } }, 1000); return true; }
     if (two) { const q = 'More than one ' + NAME[two.piece] + ' can go to ' + two.to + '. Say where it comes from.'; $('#msg').textContent = q; V.speak(q); return true; }
     if (cmd || !V.movey(t)) return false;
-    V.heard($('#heard'), t, false); if (got.some(g => g.illegal)) { R.slips++; V.speak('Not possible here.'); $('#msg').textContent = 'That move isn’t possible here.'; return true; }
+    V.heard($('#heard'), t, false); const no = got.find(g => g.illegal); if (no) { R.slips++; if (no.illegal === 'castle') logTry('k', /long|queen/i.test(t) ? 'O-O-O' : 'O-O', 'castle'); else logTry(no.piece, no.to, no.illegal === 'check' ? 'check' : 'cant'); V.speak('Not possible here.'); $('#msg').textContent = 'That move isn’t possible here.'; return true; }
     return false;
   }
   function set(k, v) { stopCount(); P[k] = v; $('#msg').textContent = ''; pad(); }
@@ -356,48 +433,72 @@
     if (busy || R.game.turn() !== 'w') return;
     const all = R.game.moves({ verbose: true }), to = P.file + P.rank;
     if (!castle && P.piece === 'k' && (to === 'g1' || to === 'c1')) { const w = to === 'g1' ? 'O-O' : 'O-O-O'; if (!all.some(m => m.piece === 'k' && m.to === to && !/[kq]/.test(m.flags)) && all.some(m => m.san.replace(/[+#]/, '') === w)) castle = w; }
-    if (castle) { const m = all.find(x => x.san.replace(/[+#]/, '') === castle); return m ? played(m) : slip('You can’t castle ' + (castle === 'O-O' ? 'king side' : 'queen side') + ' here.'); }
+    if (castle) { const m = all.find(x => x.san.replace(/[+#]/, '') === castle); return m ? played(m) : slip('You can’t castle ' + (castle === 'O-O' ? 'king side' : 'queen side') + ' here.', 'k', castle, 'castle'); }
     if (!P.file || !P.rank) { $('#msg').textContent = 'Choose a file (a to h) and a rank (1 to 8).'; return; }
     const fits = m => m.piece === P.piece && m.to === to && !(P.piece === 'k' && /[kq]/.test(m.flags)), ms = all.filter(fits);
-    if (!ms.length) return slip(R.game.moves({ verbose: true, legal: false }).some(fits) ? 'That would leave your king in check.' : 'A ' + NAME[P.piece] + ' can’t go to ' + to + '. Look again at your picture.');
+    if (!ms.length) { const chk = R.game.moves({ verbose: true, legal: false }).some(fits); return slip(chk ? 'That would leave your king in check.' : 'A ' + NAME[P.piece] + ' can’t go to ' + to + '. Look again at your picture.', P.piece, to, chk ? 'check' : 'cant'); }
     const pick = m => { const pr = ms.filter(x => x.from === m.from && x.promotion); if (!pr.length) return played(m); const want = pr.find(x => x.promotion === P.promo); if (want) return played(want); choose('Your pawn becomes a', 'qrbn'.split('').map(t => [cap(NAME[t]), () => played(pr.find(x => x.promotion === t))])); };
     const froms = [...new Set(ms.map(m => m.from))];
     if (froms.length === 1) return pick(ms[0]);
     choose('More than one ' + NAME[P.piece] + ' can go to ' + to + '. Which?', froms.map(f => ['From ' + f, () => pick(ms.find(m => m.from === f))]));
   }
-  function slip(t) { R.slips++; clearPad(); $('#msg').textContent = t; }
+  function slip(t, piece, to, why) { R.slips++; logTry(piece, to, why); clearPad(); $('#msg').textContent = t; }
+  function logTry(piece, to, why) {
+    const b = R.boards[R.moves.length], c = why === 'castle', sq = c ? (to === 'O-O' ? 'g1' : 'c1') : to;
+    R.tries.push({ ply: R.moves.length, kind: 'dark', name: c ? to : (piece === 'p' ? '' : piece.toUpperCase()) + to, from: c ? find(b, 'e1') : null, to: sq, why: c ? 'Castling wasn’t possible here.' : why === 'check' ? 'It would have left your king in check.' : whyNot(b, piece, to) });
+  }
+  // Say what was really in the way, from the true board.
+  function whyNot(b, piece, to) {
+    if (b[to] && b[to].p[0] === 'w') return 'Your own ' + NAME[b[to].p[1].toLowerCase()] + ' stood on ' + to + '.';
+    const x = s => FILES.indexOf(s[0]), y = s => +s[1], all = Object.keys(b).filter(s => b[s].p === 'w' + piece.toUpperCase());
+    if (!all.length) return 'You had no ' + NAME[piece] + ' left.';
+    if ('bqr'.includes(piece)) for (const s of all) {
+      const dx = x(to) - x(s), dy = y(to) - y(s), line = !dx || !dy, diag = Math.abs(dx) === Math.abs(dy);
+      if (!(line && piece !== 'b' || diag && piece !== 'r')) continue;
+      for (let i = 1, n = Math.max(Math.abs(dx), Math.abs(dy)); i < n; i++) { const q = FILES[x(s) + i * Math.sign(dx)] + (y(s) + i * Math.sign(dy)); if (b[q]) return 'The ' + label(b[q].p) + ' on ' + q + ' was in the way of your ' + NAME[piece] + ' on ' + s + '.'; }
+    }
+    if (piece === 'p') { const up = all.find(s => s[0] === to[0] && y(s) < y(to)); if (b[to]) return 'The ' + label(b[to].p) + ' stood on ' + to + ', and no pawn could take it.'; return up ? 'Your pawn on that file was on ' + up + '.' : 'You had no pawn on the ' + to[0] + ' file behind ' + to + '.'; }
+    return 'Your ' + NAME[piece] + (all.length > 1 ? 's were on ' + all.join(' and ') : ' was on ' + all[0]) + '.';
+  }
   function played(m) {
     if (busy) return; busy = true; stopCount();
     const run = R; push(R.game.move(m)); if (R.game.game_over()) return gameEnd();
     app.querySelectorAll('#pad button,#quit').forEach(b => { b.disabled = b.id !== 'quit'; }); $('#msg').textContent = 'You played ' + m.san + '. Black is thinking.';
     const t0 = performance.now(), g = R.game;
-    BC.bot.chooseAsync(g, R.level).then(b => new Promise(r => setTimeout(() => r(b), Math.max(0, 500 - (performance.now() - t0))))).then(b => { if (R !== run || R.over) return; push(g.move(b)); if (R.game.game_over()) return gameEnd(); (R.moves.length - R.last) / 2 >= R.len ? lastCall() : myTurn(); });
+    BC.bot.chooseAsync(g, R.level).then(b => new Promise(r => setTimeout(() => r(b), Math.max(0, 500 - (performance.now() - t0))))).then(b => { if (R !== run || R.over || R.stopping) return; push(g.move(b)); if (R.game.game_over()) return gameEnd(); (R.moves.length - R.last) / 2 >= R.len ? lastCall() : myTurn(); });
   }
   function lastCall() {
-    const m = R.moves[R.moves.length - 1], go = () => check(R.last, R.moves.length);
-    view('<div class="stage">' + bar('Before the lights come on', 100) + '<div class="duo solo"><div><p class="soft">Black played</p><div class="said" role="heading" aria-level="1" data-focus>' + m.san + '</div><p class="words">' + cap(words(m)) + '</p><button class="go big" id="nx">Check my picture</button></div></div></div>', true, forward(go), { next: go });
-    say('Black, ' + words(m)); speak(words(m)); on('#nx', go); on('#quit', () => finish(false));
+    const m = R.moves[R.moves.length - 1], go = () => rebuild(R.last, R.moves.length, playBack());
+    view('<div class="stage">' + bar('Before the lights come on', 100) + '<div class="duo solo"><div><p class="soft">Black played</p><div class="said" role="heading" aria-level="1" data-focus>' + m.san + '</div><p class="words">' + cap(words(m)) + '</p><button class="go big" id="nx">Play it back on the board</button></div></div></div>', true, forward(go), { next: go });
+    say('Black, ' + words(m)); speak(words(m)); on('#nx', go); on('#quit', stopGame);
   }
+  // First task when the lights come on: play the stretch back. Then the questions, from memory again.
+  const playBack = () => { const ask = b => { R.back = b || null; check(R.last, R.moves.length); }; return { bar: 'Play it back', title: 'Play what was just played', skip: 'Skip', go: 'Now the questions', quit: () => ask(null), then: ask }; };
+  // Stopping in the dark still ends with the board and the questions, for the moves played so far.
+  function stopGame() { if (R.moves.length === R.last) return finish(false); R.stopping = true; stopCount(); rebuild(R.last, R.moves.length, playBack()); }
   function stretchDone() {
     const at = R.checkAt, W = R.wrongAll.filter(x => x.at === at), good = R.ans.length - W.length, old = R.len;
     R.len = R.passed ? Math.min(20, old + (W.length ? 0 : old < 5 ? 1 : 2)) : Math.max(1, old - 1);
     const go = () => { R.start = R.last = R.frozen = at; lightsOut(myTurn); };
-    view('<div class="stage"><div class="bar"><span>After move ' + moveNo(at) + '</span><span class="right"><span id="vslot"></span><button class="plain" id="quit">Stop and look back</button></span></div><div class="duo">' + board(R.boards[at], { mark: W.map(x => x.q.kind === 'what' ? x.q.sq : x.q.truth), alt: 'The real board now' }) + '<div><h2 data-focus>' + good + ' of ' + R.ans.length + ' right</h2>' + (W.length ? '<ul class="miss" style="margin:16px 0">' + W.map(x => '<li><p>' + x.text + '</p></li>').join('') + '</ul>' : '<p style="margin:12px 0">Your picture matched the board.</p>') + '<p style="margin:12px 0 20px">' + (R.len > old ? 'Next stretch is longer: ' : R.len < old ? 'Next stretch is shorter: ' : 'Next stretch: ') + plural(R.len, 'move') + '. Take a good look first.</p><button class="go big" id="out">Turn the lights out</button></div></div></div>', false, null, { next: go });
+    const b = R.back, say_ = (R.len > old ? 'Next stretch is longer: ' : R.len < old ? 'Next stretch is shorter: ' : 'Next stretch: ') + plural(R.len, 'move') + '.';
+    view('<div class="stage"><div class="bar"><span>After move ' + moveNo(at) + '</span><span class="right"><span id="vslot"></span><button class="plain" id="quit">Stop and see the result</button></span></div><div class="duo review top"><div><h3 id="wt"></h3><div id="wb"></div>' + walkBar(0, at) + '<p class="wn" id="wn" role="status"></p></div><div><h2 data-focus>' + good + ' of ' + R.ans.length + ' right</h2>' + (b ? '<p style="margin-top:8px">You played back ' + b.first + ' of ' + plural(b.total, 'move') + ' right first time.</p>' : '') + '<div class="row" style="margin:14px 0"><button class="go big" id="out">Turn the lights out</button><p style="flex:1 1 200px">' + say_ + ' Take a good look first.</p></div>' + moveList(0, at) +
+      (W.length ? '<h3 class="mlh">What you lost track of</h3><ul class="miss">' + W.map((x, i) => '<li><p>' + x.text + '</p>' + (x.ply ? '<button data-j="' + i + '">Show me move ' + moveNo(x.ply) + '</button>' : '') + '</li>').join('') + '</ul>' : '') + '</div></div></div>', false, null, { next: go });
+    const jump = walker({ min: 0, at: at, diff: W.filter(x => !x.q.at).map(x => x.q.kind === 'what' ? x.q.sq : x.q.truth).filter(x => x !== 'captured') }); on('[data-j]', e => { jump(W[+e.dataset.j].ply); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'start' }); });
     speak(good + ' of ' + R.ans.length + ' right. ' + W.map(x => fact(x.q)).join(' ') + ' Say ready for the next stretch.'); keep(at); on('#out', go); on('#quit', () => finish(false));
   }
   // The game is saved each time the lights come on, so it can be finished another day.
-  function keep(at) { refresh(); db.game = { moves: R.moves.slice(0, at).map(m => m.san), len: R.len, slips: R.slips, strip: R.strip, aid: R.aid, level: R.level }; R.kept = save(); }
+  function keep(at) { refresh(); db.game = { moves: R.moves.slice(0, at).map(m => m.san), len: R.len, slips: R.slips, strip: R.strip, tries: R.tries, aid: R.aid, level: R.level }; R.kept = save(); }
   function drop() { if (db.game) { refresh(); db.game = null; save(); } }
   function resume() {
-    const g = db.game; newRun({ mode: 'play', len: g.len, slips: g.slips, strip: g.strip.slice(), aid: g.aid, level: g.level, last: 0, frozen: 0 }); R.game = new Chess();
+    const g = db.game; newRun({ mode: 'play', len: g.len, slips: g.slips, strip: g.strip.slice(), tries: g.tries.slice(), aid: g.aid, level: g.level, last: 0, frozen: 0 }); R.game = new Chess();
     g.moves.forEach(x => push(R.game.move(x))); const at = R.moves.length; R.start = R.last = R.frozen = at; db.aid = g.aid;
     intro('Your game, move ' + (moveNo(at) + 1), 'You left it here. The next stretch is ' + plural(g.len, 'move') + '.', R.boards[at], myTurn); playNote();
     try { history.replaceState(null, ''); } catch (e) {}
   }
   function gameEnd() {
-    drop();
+    drop(); const back = () => rebuild(R.last, R.moves.length, playBack());
     const g = R.game, m = R.moves[R.moves.length - 1], t = g.in_checkmate() ? (g.turn() === 'b' ? 'Checkmate. You won.' : 'Checkmate. The computer won.') : 'The game is a draw.'; R.outcome = t;
-    view('<div class="stage"><div class="duo solo"><div><div class="said">' + m.san + '</div><h2 data-focus style="margin:14px 0 24px">' + t + '</h2><button class="go big" id="nx">Turn the lights on</button></div></div></div>', true, forward(() => finish(false))); speak(t); on('#nx', () => finish(false));
+    view('<div class="stage"><div class="duo solo"><div><div class="said">' + m.san + '</div><h2 data-focus style="margin:14px 0 24px">' + t + '</h2><div class="row"><button class="go big" id="nx">Play it back on the board</button><button class="plain" id="sk">Skip to the result</button></div></div></div></div>', true, forward(back), { next: back }); speak(t); on('#nx', back); on('#sk', () => finish(false));
   }
 
   window.addEventListener('pagehide', stopSpeech);

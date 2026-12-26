@@ -155,3 +155,23 @@ input[type=range]{width:100%;height:44px;accent-color:var(--hot-lo)}
 @media(max-width:560px){.bar{font-size:.95rem;line-height:1.2}.vbtn{padding:4px 10px;font-size:.9rem}.bar .plain{padding-inline:4px}}
 @media(max-width:800px) and (max-height:700px){.stage{padding:4px 16px 10px}.meter{margin:2px 0 8px}.pad .act{gap:6px}.pad{gap:6px}.play .msg{min-height:0}}
 .plan .warm{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between}.warm div{flex:1 1 320px}.warm p{max-width:40em;margin-top:6px}
+
+/* play it back + walk through the game */
+.typed{font:inherit;font-weight:700;width:7em;min-height:48px;padding:8px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink)}
+.turn{font-weight:800;font-size:1.3rem}.duo.review .msg{margin:4px 0 12px;min-height:3em}.msg.bad{font-weight:700}
+.dragging,.dragging .bd{overflow:visible}.dragging .bdw{position:relative;z-index:5}#rb .sq{touch-action:manipulation}
+.duo.review{grid-template-columns:min(52vw,calc(100svh - 110px),600px) minmax(0,1fr)}
+.duo.review.top{grid-template-columns:min(50vw,calc(100svh - 230px),600px) minmax(0,1fr);align-items:start;align-content:start}
+.review h3{margin-bottom:8px}.wn{min-height:1.5em;margin-top:8px;font-weight:700}
+.review .miss{margin-top:0}.review .miss li{padding:12px 16px}.review .miss p{flex-basis:220px}.review .miss button{min-height:44px;padding:6px 14px}
+.sq.bad::after{content:"✕";position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:9cqw;color:#fff;background:#8c1d18cc}
+.mlh{margin:22px 0 8px}
+.ml{position:relative;max-height:300px;overflow-y:auto;background:#fff;color:var(--ink);border-radius:12px;padding:8px 12px;max-width:960px}
+.cmp .ml{background:var(--hot-hi)}
+.ml li{display:grid;grid-template-columns:2.6em 1fr 1fr;gap:4px;align-items:center;padding:2px 0}
+.ml button{border:0;min-height:44px;padding:4px 10px;text-align:left}.ml button:hover{background:#24110a14}
+.ml [aria-current]{background:var(--sun)!important}
+.ml .try{grid-column:2/-1;color:#8c1d18}
+@media(max-width:800px){.duo.review,.duo.review.top{grid-template-columns:minmax(0,1fr)}.duo.review>div:first-child{width:100%;max-width:max(260px,min(100%,calc(100svh - 330px)));margin-inline:auto}.duo.review .msg{min-height:1.5em}}
+@media(max-height:500px) and (min-width:560px){.duo.review,.duo.review.top{grid-template-columns:calc(100svh - 70px) minmax(0,1fr);align-content:start}}
+.review .ml{max-height:236px}.review .mlh{margin-top:14px}

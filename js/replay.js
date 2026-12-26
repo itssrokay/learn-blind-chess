@@ -91,7 +91,7 @@
       api.$('#rhelp').onclick = () => this.miss(api, null, true);
       api.$('#ragain').onclick = () => { p.again = true; this.watch(api); };
       this.drag(api); this.turn(api);
-      if (api.voice) BC.voice.say('Your turn. Play it back from the first move.');
+      if (api.voice) { BC.voice.forget(); BC.voice.say('Your turn. Play it back from the first move.'); }
     },
     turn(api, dropped) {
       const p = api.run.rp;
