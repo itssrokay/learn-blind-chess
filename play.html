@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blind game · Blind Chess</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+</head>
+<body class="play-page">
+<header class="top"><a href="index.html" class="logo">Blind Chess</a><nav class="nav"><a href="drills.html">Drills</a><a href="tips.html">Tips</a></nav><div class="voicebar" id="voicebar"></div></header>
+<main class="wrap">
+  <section id="setup" class="card">
+    <h1 id="ptitle">Blind game</h1>
+    <p class="lead" id="pblurb"></p>
+    <div class="opts" id="psettings"></div>
+    <div class="row"><button id="pgo" class="primary" type="button">Start game <kbd>Enter</kbd></button><span id="precord" class="muted"></span></div>
+  </section>
+
+  <section id="game" hidden>
+    <div class="hud"><span id="gturn"></span><span id="gpeeks"></span><span id="gclock"></span><button id="gresign" type="button" class="ghost">Resign</button></div>
+    <div class="gamegrid">
+      <div class="gboard">
+        <div class="board-wrap" id="gbd"></div>
+        <div class="peekbar" id="peekbar" hidden><i></i></div>
+      </div>
+      <div class="gside">
+        <div class="lastmove" id="lastmove" aria-live="polite"></div>
+        <form id="moveform" class="moveform" autocomplete="off">
+          <input id="moveinput" placeholder="Your move: e4, Nf3, O-O" aria-label="Your move" spellcheck="false" autocapitalize="off">
+          <button type="submit" class="primary">Play</button>
+        </form>
+        <div class="pending" id="pending" hidden aria-live="assertive"></div>
+        <div class="gmsg" id="gmsg" aria-live="polite"></div>
+        <div class="heard" id="heard"></div>
+        <p class="muted tiny">You can also type (or, hands-free, say) <code>peek</code>, <code>list</code> or <code>repeat</code>. Press and hold the board (or the peek button, or the P key) to see the pieces; let go to hide them. Each peek or list uses one peek. Hands-free: say moves like “knight f three”, “e takes d five”, “castles”.</p>
+        <div class="gtools">
+          <button type="button" id="peek" class="peekbtn" title="Hold to see the board (or hold P)">👁 Hold to peek</button>
+          <button type="button" id="list">List the pieces</button>
+          <button type="button" id="say" title="Hear the last move again">Repeat move</button>
+        </div>
+        <div class="piecelist" id="piecelist" hidden></div>
+        <details class="movelist" id="movelistwrap"><summary>Moves so far</summary><ol id="movelist"></ol></details>
+      </div>
+    </div>
+  </section>
+
+  <section id="over" class="card" hidden>
+    <h2 id="otitle"></h2>
+    <div id="oresult"></div>
+    <div class="board-wrap small" id="obd"></div>
+    <p class="pgn" id="opgn"></p>
+    <div class="row"><button id="oagain" class="primary" type="button">Play again <kbd>Enter</kbd></button><button id="osetup" type="button">Change settings</button><a href="drills.html" class="btn">All drills</a><a href="index.html" class="btn">Home</a></div>
+  </section>
+</main>
+<script src="js/vendor/chess-0.10.3.js"></script>
+<script src="js/board.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/moves.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/play.js"></script>
+</body>
+</html>

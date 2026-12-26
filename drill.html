@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drill · Blind Chess</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+</head>
+<body class="drill-page">
+<header class="top"><a href="index.html" class="logo">Blind Chess</a><nav class="nav"><a href="drills.html">Drills</a><a href="tips.html">Tips</a></nav><span class="crumb" id="crumb"></span><div class="voicebar" id="voicebar"></div></header>
+<main class="wrap">
+  <section id="start" class="card">
+    <h1 id="title"></h1>
+    <p id="blurb" class="lead"></p>
+    <div id="checkbox" class="checkbox" hidden></div>
+    <div id="settings"></div>
+    <p class="muted" id="keys"></p>
+    <p class="muted tiny" id="voicenote"></p>
+    <div class="row"><button id="go" class="primary" type="button">Start <kbd>Enter</kbd></button><span id="best" class="muted"></span></div>
+  </section>
+
+  <section id="play" hidden>
+    <div class="hud"><span id="count"></span><span id="qtype" class="qtype"></span><span id="streak"></span><span id="clock"></span><button id="quit" type="button" class="ghost">Stop <kbd>Esc</kbd></button></div>
+    <div id="answer"></div>
+    <div id="feedback" class="feedback" aria-live="polite"></div>
+    <div id="heard" class="heard"></div>
+  </section>
+
+  <section id="done" class="card" hidden>
+    <h2>Round complete</h2>
+    <div id="result"></div>
+    <div class="row"><button id="again" class="primary" type="button">Again <kbd>Enter</kbd></button><button id="change" type="button">Change settings</button><a href="drills.html" class="btn">All drills</a><a href="index.html" class="btn">Home</a></div>
+  </section>
+</main>
+<script src="js/board.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/chess.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/drill.js"></script>
+<script src="js/level2.js"></script>
+<script src="js/level2b.js"></script>
+<script src="js/vendor/chess-0.10.3.js"></script>
+<script src="js/moves.js"></script>
+<script src="js/level3-data.js"></script>
+<script src="js/level3.js"></script>
+<script src="js/games.js"></script>
+<script src="js/replay.js"></script>
+</body>
+</html>

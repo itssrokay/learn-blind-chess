@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All drills · Blind Chess</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top"><a href="index.html" class="logo">Blind Chess</a><nav class="nav"><a href="drills.html" aria-current="page">Drills</a><a href="tips.html">Tips</a></nav></header>
+<main class="wrap wide">
+  <section class="hero">
+    <h1>All drills</h1>
+    <p class="lead">Pick the one your last game called for, or follow the course from the first square to a full blind game.</p>
+    <div class="cta"><a class="btn primary" id="next" href="drill.html?d=find">Start with Find the square</a><span class="muted" id="nexthint">Takes about a minute.</span></div>
+  </section>
+
+  <section class="level">
+    <div class="level-head"><span class="badge">Level 1</span><h2>Board basics</h2><p>Know every square by name and colour, instantly.</p></div>
+    <div class="cards" id="l1"></div>
+  </section>
+
+  <section class="level">
+    <div class="level-head"><span class="badge">Level 2</span><h2>Visualization</h2><p>See lines, knight jumps, piece reach and moving pieces in your head.</p></div>
+    <div class="cards" id="l2"></div>
+  </section>
+
+  <section class="level">
+    <div class="level-head"><span class="badge">Level 3</span><h2>Openings &amp; puzzles</h2><p>The bridge to real games: follow famous openings from the start, and find mates on a board you can't see.</p></div>
+    <div class="cards" id="lb"></div>
+  </section>
+
+  <section class="level">
+    <div class="level-head"><span class="badge">Level 4</span><h2>Blind play</h2><p>Real games against the computer with the board hidden. Start with the mates.</p></div>
+    <div class="cards" id="l3"></div>
+  </section>
+  <aside class="totd" id="totd" aria-label="Tip of the day">
+    <div class="totd-head"><span class="badge">Tip of the day</span><button type="button" class="ghost" id="totd-next">Another tip ↻</button></div>
+    <div id="totd-body"></div>
+    <a class="totd-all" href="tips.html">All tips &amp; tricks, with try-it demos →</a>
+  </aside>
+
+</main>
+<footer class="foot">Progress is saved in this browser only. Chess pieces by Colin M.L. Burnett (GPLv2+).</footer>
+<script src="js/board.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/chess.js"></script>
+<script src="js/drill.js"></script>
+<script src="js/level2.js"></script>
+<script src="js/level2b.js"></script>
+<script src="js/vendor/chess-0.10.3.js"></script>
+<script src="js/level3-data.js"></script>
+<script src="js/level3.js"></script>
+<script src="js/games.js"></script>
+<script src="js/replay.js"></script>
+<script src="js/moves.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/play.js"></script>
+<script src="js/tips.js"></script>
+<script src="js/trick-anims.js"></script>
+<script src="js/tricks.js"></script>
+<script>
+(function () {
+  const levels = { l1: ['find', 'name', 'colour', 'mix'], l2: ['diag', 'knight', 'reach', 'flash', 'replay', 'follow', 'stale'], lb: ['opening', 'puzzle'] };
+  const icons = { find: '◎', name: 'e4', colour: '<i class="sw"></i>', mix: '⇄', diag: '⟋', knight: BC.board.pieceHTML('wN'), follow: '1.', reach: BC.board.pieceHTML('wR'), flash: '⚡', replay: '↺', stale: '❄', opening: BC.board.pieceHTML('wP'), puzzle: '#' };
+  const next = BC.nextUp();
+  function badge(k, d) {
+    if (next && next.id === k) return '<span class="badge2 now">Next up</span>';
+    if (!d || !d.check) return '';
+    const c = BC.progress.check(k);
+    return c && c.passed ? '<span class="badge2 done">✓ Passed</span>' : '<span class="badge2">Pass check ' + d.check.pass + '/' + d.check.n + '</span>';
+  }
+  Object.keys(levels).forEach(function (hostId, li) {
+    const host = document.getElementById(hostId);
+    levels[hostId].forEach(function (k, i) {
+      const d = BC.drills[k];
+      const p = BC.progress.latest(k);
+      const a = document.createElement('a');
+      a.className = 'drill-card'; a.href = 'drill.html?d=' + k;
+      a.innerHTML = '<span class="ico">' + icons[k] + '</span><span class="num">' + (li + 1) + '.' + (i + 1) + '</span><h3>' + d.title + '</h3><p>' + d.blurb + '</p>' +
+        '<span class="best">' + (p ? 'Last ' + BC.fmtResult(p.last) : 'Not tried yet') + '</span>' + badge(k, d);
+      host.appendChild(a);
+    });
+  });
+  // Level 4 cards link to the game page with a preset.
+  const l3 = document.getElementById('l3');
+  [['kq', BC.board.pieceHTML('wQ')], ['kr', BC.board.pieceHTML('wR')], ['full', BC.board.pieceHTML('wK')]].forEach(function (x, i) {
+    const pr = BC.play.PRESETS[x[0]], r = BC.progress.get('play-' + x[0], 'games');
+    const a = document.createElement('a'); a.className = 'drill-card'; a.href = 'play.html?start=' + x[0];
+    a.innerHTML = '<span class="ico">' + x[1] + '</span><span class="num">4.' + (i + 1) + '</span><h3>' + pr.title + '</h3><p>' + pr.blurb + '</p>' +
+      '<span class="best">' + (r ? r.runs + ' played' + (r.blind ? ' · best blind win ' + r.blind.moves + ' moves, ' + r.blind.peeks + ' peeks' : '') : 'Not tried yet') + '</span>' +
+      (next && next.id === x[0] ? '<span class="badge2 now">Next up</span>' : r && r.blind ? '<span class="badge2 done">✓ Won blind</span>' : '<span class="badge2">Win one blind</span>');
+    l3.appendChild(a);
+  });
+  // Tip of the day: the top tricks per skill plus the habit tips; same all day, "Another tip" steps on.
+  const pool = BC.tricks.topList().map(function (x) { return { title: x.t.name, body: x.t.how, ex: x.t.ex, anim: x.t.id, more: 'tips.html#' + x.t.id, tr: x.skill.drills[0] }; })
+    .concat(BC.tips.TIPS.map(function (t) { return { title: t.title, body: t.body, more: 'tips.html#' + t.id, tr: t.try[0] }; }));
+  let ti = BC.tips.todayIndex() % pool.length;
+  function showTip() { const t = pool[ti];
+    document.getElementById('totd-body').innerHTML = '<h3>' + t.title + '</h3>' + (t.anim && BC.anims.A[t.anim] ? '<div class="trick-anim totd-anim"></div>' : '') + '<p>' + t.body + '</p>' + (t.ex ? '<p class="totd-ex"><b>Example</b> ' + t.ex + '</p>' : '') +
+      (t.tr ? '<a class="tip-try" href="' + t.tr[1] + '">Try it in ' + t.tr[0] + ' →</a>' : '');
+    const an = document.querySelector('.totd-anim'); if (an) BC.anims.mount(an, t.anim); }
+  document.getElementById('totd-next').addEventListener('click', function () { ti = (ti + 1) % pool.length; showTip(); });
+  showTip();
+  // Guided path: the first lesson whose pass check (or first win) is still open.
+  const a = document.getElementById('next');
+  if (next) { a.href = next.href; a.textContent = (next.id === 'find' && !BC.progress.latest('find') ? 'Start with ' : 'Next up: ') + next.title; document.getElementById('nexthint').textContent = 'Pass its check and the next one comes up. Every drill is open whenever you want it.'; }
+  else { a.href = 'play.html?start=full'; a.textContent = 'Play a full blind game'; document.getElementById('nexthint').textContent = 'You have passed every check. Keep it sharp daily.'; }
+})();
+</script>
+</body>
+</html>

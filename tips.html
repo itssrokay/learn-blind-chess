@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tips and tricks · Blind Chess</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+</head>
+<body class="tips-page">
+<header class="top"><a href="index.html" class="logo">Blind Chess</a><nav class="nav"><a href="drills.html">Drills</a><a href="tips.html" aria-current="page">Tips</a></nav></header>
+<main class="wrap wide">
+  <section class="tips-hero">
+    <span class="badge">Tips &amp; tricks</span>
+    <h1>Shortcuts that put the board in your head.</h1>
+    <p class="lead">Seven skills, in the order to learn them. Each one shows its best tricks as short animations, then lets you try one on the spot.</p>
+  </section>
+  <nav class="path" id="path" aria-label="Skills, in learning order"></nav>
+  <div id="skills"></div>
+  <section class="skill" id="habits">
+    <header class="skill-head"><span class="skill-n">✓</span><div><h2>Good habits</h2><p class="muted">For drills and blind games: what to do after each move, and how to recover when you lose the position.</p></div></header>
+    <div class="habit-grid" id="habit-list"></div>
+  </section>
+</main>
+<footer class="foot">Tricks written for this site from the linked sources. Progress is saved in this browser only.</footer>
+<script src="js/board.js"></script>
+<script src="js/tips.js"></script>
+<script src="js/trick-anims.js"></script>
+<script src="js/tricks.js"></script>
+<script src="js/tricks-demos.js"></script>
+<script>
+(function () {
+  const T = BC.tricks, S = T.SKILLS, host = document.getElementById('skills'), path = document.getElementById('path');
+  const src = function (t) { return t.src.map(function (x) { return '<a href="' + x[1] + '" target="_blank" rel="noopener">' + x[0] + '</a>'; }).join(' · '); };
+  const tags = function (t) { return '<span>' + t.diff + ' to learn</span><span>' + t.speed + '</span><span class="conf">' + T.confLabel(t.conf) + '</span>'; };
+
+  path.innerHTML = S.map(function (s) { return '<a href="#' + s.key + '" data-k="' + s.key + '"><b>' + s.n + '</b><span>' + s.title + '</span></a>'; }).join('') +
+    '<a href="#habits" data-k="habits"><b>✓</b><span>Good habits</span></a>';
+
+  // Featured trick: animation + how + example + tags + sources.
+  function feature(box, t) {
+    box.innerHTML = '<div class="feat-anim" data-anim="' + t.id + '"></div>' +
+      '<div class="feat-text"><h3><span class="trick-id">' + t.id + '</span> ' + t.name + '</h3><p>' + t.how + '</p>' +
+      '<p class="trick-ex"><b>Example</b> ' + t.ex + '</p><div class="trick-tags">' + tags(t) + '</div><div class="trick-src">Source: ' + src(t) + '</div></div>';
+    const a = box.querySelector('.feat-anim'); if (!BC.anims.mount(a, t.id)) a.remove();
+  }
+  function row(t) {
+    return '<details class="trick-row" id="' + t.id + '"><summary><span class="trick-id">' + t.id + '</span><span class="row-name">' + t.name + '</span><span class="row-diff">' + t.diff.split(' ')[0] + '</span></summary>' +
+      '<div class="row-body"><p>' + t.how + '</p><p class="trick-ex"><b>Example</b> ' + t.ex + '</p><div class="trick-tags">' + tags(t) + '</div><div class="trick-src">Source: ' + src(t) + '</div></div></details>';
+  }
+
+  S.forEach(function (s) {
+    const top = s.top.map(function (id) { return s.tricks.find(function (t) { return t.id === id; }); }).filter(Boolean);
+    const rest = s.tricks.filter(function (t) { return s.top.indexOf(t.id) < 0; });
+    const sec = document.createElement('section'); sec.className = 'skill'; sec.id = s.key;
+    sec.innerHTML = '<header class="skill-head"><span class="skill-n">' + s.n + '</span><div><h2>' + s.title + '</h2><p class="muted">' + s.intro + '</p></div>' +
+      '<p class="skill-drills">Practise: ' + s.drills.map(function (d) { return '<a class="tip-try" href="' + d[1] + '">' + d[0] + ' →</a>'; }).join(' ') + '</p></header>' +
+      '<div class="lesson' + (s.demo ? '' : ' no-demo') + '">' +
+        '<div class="feat"><div class="tabs" role="tablist" aria-label="' + s.title + ' tricks">' +
+          top.map(function (t, i) { return '<button type="button" role="tab" class="tab" aria-selected="' + (i === 0) + '" data-id="' + t.id + '"><span class="tab-n">' + (i + 1) + '</span>' + t.name + '</button>'; }).join('') +
+        '</div><div class="feat-box" role="tabpanel"></div></div>' +
+        (s.demo ? '<div class="demo" data-demo="' + s.demo + '"></div>' : '') +
+      '</div>' +
+      (rest.length ? '<div class="more-list"><h4>' + rest.length + ' more tricks</h4>' + rest.map(row).join('') + '</div>' : '');
+    host.appendChild(sec);
+    const box = sec.querySelector('.feat-box'), tabs = sec.querySelectorAll('.tab');
+    function select(id) {
+      tabs.forEach(function (b) { b.setAttribute('aria-selected', b.dataset.id === id); });
+      feature(box, top.find(function (t) { return t.id === id; }));
+    }
+    tabs.forEach(function (b) { b.addEventListener('click', function () { select(b.dataset.id); }); });
+    sec.querySelector('.tabs').addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const arr = [].slice.call(tabs), k = arr.findIndex(function (b) { return b.getAttribute('aria-selected') === 'true'; });
+      const n = arr[(k + (e.key === 'ArrowRight' ? 1 : arr.length - 1)) % arr.length]; select(n.dataset.id); n.focus();
+    });
+    sec._select = select;
+    select(top[0].id);
+    const d = sec.querySelector('.demo'); if (d) BC.demos[s.demo](d);
+  });
+  document.getElementById('habit-list').innerHTML = BC.tips.TIPS.map(function (t, i) { return BC.tips.cardHTML(t, i + 1); }).join('');
+
+  // Highlight the skill in view on the path bar.
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (!e.isIntersecting) return;
+      path.querySelectorAll('a').forEach(function (a) { a.classList.toggle('on', a.dataset.k === e.target.id); }); }); }, { rootMargin: '-45% 0px -50% 0px' });
+    document.querySelectorAll('.skill').forEach(function (s) { io.observe(s); });
+  }
+  // Deep links: #C1 opens its tab, #C9 opens its row, #lost-one finds a habit. Also on hash change.
+  function go() {
+    const id = decodeURIComponent(location.hash.slice(1)); if (!id) return;
+    document.querySelectorAll('.flash').forEach(function (e) { e.classList.remove('flash'); });
+    let el = document.getElementById(id);
+    if (el && el.classList.contains('skill')) return; // plain section jump: let the browser scroll
+    if (!el) { const tab = document.querySelector('.tab[data-id="' + id + '"]'); if (tab) { const sec = tab.closest('.skill'); sec._select(id); el = sec.querySelector('.feat'); } }
+    if (el) { if (el.tagName === 'DETAILS') el.open = true; el.classList.add('flash'); setTimeout(function () { el.scrollIntoView({ block: 'center' }); }, 60); }
+  }
+  window.addEventListener('hashchange', go); go();
+})();
+</script>
+</body>
+</html>
