@@ -120,12 +120,12 @@
     let k = ply; while (k >= 0 && !is(k)) k--;
     const saw = q.kind === 'what' ? 'You saw ' + a(ans) + ' on ' + q.sq : ans === 'captured' ? 'You thought the ' + label(q.p) + ' from ' + q.home + ' was gone' : 'You saw the ' + label(q.p) + ' from ' + q.home + (ans === q.home ? ' still at home' : ' on ' + ans);
     const mv = p => 'move ' + moveNo(p) + ', ' + (R.moves[p - 1].color === 'w' ? 'White’s ' : 'Black’s ') + R.moves[p - 1].san;
-    if (k >= 0) return { ply: k + 1, stale: true, text: saw + '. That was true until ' + mv(k + 1) + (k < R.start ? ', before the lights went out' : '') + '. ' + fact(q, ply) };
+    if (k >= 0) return { ply: k + 1, stale: true, why: 'That was true until ' + mv(k + 1) + '.', text: saw + '. That was true until ' + mv(k + 1) + (k < R.start ? ', before the lights went out' : '') + '. ' + fact(q, ply) };
     // Never true: point at the move that put the square or piece as it is now, if any.
     const key = i => q.kind === 'what' ? (B[i][q.sq] ? B[i][q.sq].id : '') : (find(B[i], q.id) || 'captured');
     let j = ply; while (j > 0 && key(j - 1) === key(ply)) j--;
-    if (j > 0) return { ply: j, stale: false, text: saw + '. That was never true here. The last change there was ' + mv(j) + '. ' + fact(q, ply) };
-    return { ply: null, stale: false, text: saw + '. Nothing has changed there all game. ' + fact(q, ply) };
+    if (j > 0) return { ply: j, stale: false, why: 'The last change there was ' + mv(j) + '.', text: saw + '. That was never true here. The last change there was ' + mv(j) + '. ' + fact(q, ply) };
+    return { ply: null, stale: false, why: 'Nothing had changed there all game.', text: saw + '. Nothing has changed there all game. ' + fact(q, ply) };
   }
   function fact(q, ply) {
     if (q.at) return 'After move ' + moveNo(q.at) + ', ' + (q.kind === 'what' ? q.sq + (q.truth ? ' held ' + a(q.truth) : ' was empty') : 'the ' + label(q.p) + ' from ' + q.home + (q.truth === 'captured' ? ' was captured' : q.truth === q.home ? ' was still at home' : ' was on ' + q.truth)) + '.';
@@ -235,11 +235,12 @@
   /* ---------- a check ---------- */
   function check(from, to) { R.qs = questions(from, to).concat(R.mode === 'play' ? pastQuestions(from, to) : []); R.qi = 0; R.ans = []; R.checkAt = to; record(true); ask(); }
   function ask() {
+    const leave = () => R.fixing ? fixed() : finish(false);
     const q = R.qs[R.qi], what = q.kind === 'what', when = q.at ? ' after move ' + moveNo(q.at) + '?' : '', text = what ? (q.at ? 'What was on ' + q.sq + when : 'What is on ' + q.sq + ' now?') : q.at ? 'Where was the ' + label(q.p) + ' that ' + (R.start ? 'stood on ' + q.home + ' when the lights went out,' : 'started on ' + q.home + ',') + when : 'Where is the ' + label(q.p) + (R.start ? ' that was on ' + q.home + ' when the lights went out?' : ' that started on ' + q.home + '?');
     view('<div class="stage">' + bar('Question ' + (R.qi + 1) + ' of ' + R.qs.length + ', move ' + moveNo(q.at || R.checkAt), 100 * R.qi / R.qs.length) + '<div class="duo solo ans"><div><div class="ask" role="heading" aria-level="1" data-focus>' + text + '</div>' +
       (what ? '<div class="pick">' + 'wb'.split('').map(c => 'KQRBNP'.split('').map(p => '<button type="button" data-a="' + c + p + '" aria-label="' + cap(label(c + p)) + '">' + pic(c + p) + '</button>').join('')).join('') + '<button type="button" class="wide" data-a="">It’s empty</button></div>'
         : board(null, { click: true }) + '<div class="row" style="margin-top:14px"><button type="button" data-sq="captured">It was captured</button></div>') + '<p class="heard" id="heard"></p></div></div></div>', true, what ? null : gridKeys, { answer: t => heardAnswer(t, what) });
-    speak(text); on('[data-a]', e => answer(e.dataset.a)); on('[data-sq]', e => answer(e.dataset.sq)); on('#quit', () => finish(false));
+    speak(text); on('[data-a]', e => answer(e.dataset.a)); on('[data-sq]', e => answer(e.dataset.sq)); on('#quit', leave); q.text = what && !q.at ? 'What was on ' + q.sq + ' after move ' + moveNo(R.checkAt) + '?' : text;
   }
   function heardAnswer(t, what) {
     if (what) { const p = V.piece(t); if (!p || p === 'none') return false; if (p[0] === '?') { $('#heard').textContent = 'White or black ' + NAME[p[1].toLowerCase()] + '?'; V.speak('White or black?'); return true; } answer(p === 'empty' ? '' : p); return true; }
@@ -254,9 +255,17 @@
   }
   function answer(v) {
     const q = R.qs[R.qi], ok = v === q.truth; R.ans.push({ q: q, v: v, ok: ok });
+    if (R.fixing) { if (ok) R.fixing[R.qi].fixed = true; else R.fixing[R.qi].again = v; if (++R.qi < R.qs.length) return ask(); return fixed(); }
     if (!ok) R.wrongAll.push(Object.assign({ q: q, v: v, at: R.checkAt }, diagnose(q, v, q.at || R.checkAt)));
     if (++R.qi < R.qs.length) return ask();
     checked();
+  }
+  // Ask the missed questions again. The score stays as it was; this is for learning.
+  function fixMisses(l) { R.hold = { qs: R.qs, ans: R.ans }; R.fixing = l; R.qs = l.map(x => x.q); R.qi = 0; R.ans = []; ask(); }
+  function fixed() { R.fixing = null; R.qs = R.hold.qs; R.ans = R.hold.ans; stretchDone(true); }
+  const said = (q, v) => q.kind === 'what' ? (v ? label(v) : 'empty') : v === 'captured' ? 'captured' : v === q.home ? v + ', where it started' : v;
+  function missCard(x, i) {
+    return '<li class="card' + (x.fixed ? ' ok' : '') + '"><p><b>' + (x.fixed ? '✓ ' : '✕ ') + (x.q.text || '') + '</b></p><dl><div><dt>You said</dt><dd>' + said(x.q, x.v) + '</dd></div><div><dt>Right answer</dt><dd>' + said(x.q, x.q.truth) + '</dd></div></dl><p>' + (x.fixed ? 'You got it this time.' : x.why) + '</p><button data-j="' + i + '">' + (x.ply ? 'Show me move ' + moveNo(x.ply) : 'Show me on the board') + '</button></li>';
   }
   function checked() {
     const bad = R.ans.filter(x => !x.ok), good = R.ans.length - bad.length, pass = bad.length <= 1;
@@ -318,29 +327,42 @@
   }
 
   /* ---------- walk through the game: board, slider, arrow keys and the move list with every wrong try ---------- */
-  const walkBar = (min, max) => max > min ? '<div class="walk"><button id="bk" aria-label="One move back">Back</button><input type="range" id="sl" min="' + min + '" max="' + max + '" value="' + max + '" aria-label="Walk through the moves"><button id="fw" aria-label="One move on">On</button></div>' : '';
+  const walkBar = (min, max) => max > min ? '<div class="walk"><button id="bk" aria-label="One move back">Back</button><input type="range" id="sl" min="' + min + '" max="' + max + '" value="' + max + '" aria-label="Walk through the moves"><button id="fw" aria-label="One move on">Next</button></div>' : '';
   function moveList(min, max) {
     const t = R.tries || [], tried = p => t.map((x, i) => x.ply === p ? '<button class="try" data-t="' + i + '">✕ ' + (x.kind === 'dark' ? 'You tried ' : 'Played back as ') + esc(x.name) + '</button>' : '').join(''); let out = '';
-    for (let p = min - min % 2; p < max; p += 2) out += '<li><b>' + moveNo(p + 1) + '.</b>' + [p, p + 1].map(q => q < min || q >= max ? '<span></span>' : '<button class="mv" data-p="' + (q + 1) + '">' + R.moves[q].san + '</button>').join('') + tried(p) + tried(p + 1) + '</li>';
-    if (max % 2 === 0) { const e = tried(max); if (e) out += '<li><b>' + moveNo(max + 1) + '.</b>' + e + '</li>'; }
+    const no = (p, dots) => '<b>' + moveNo(p + 1) + (dots ? '…' : '.') + '</b>', mv = p => p < min || p >= max ? '<span></span>' : '<button class="mv" data-p="' + (p + 1) + '">' + R.moves[p].san + '</button>', row = h => { if (h) out += '<li>' + h + '</li>'; };
+    // In the order things happened: a wrong try stands just before the move that was played.
+    for (let p = min - min % 2; p < max; p += 2) {
+      const w = tried(p), b = tried(p + 1); if (w) row(no(p) + w);
+      if (b) { row(no(p) + mv(p)); row(no(p, true) + b); row(no(p, true) + '<span></span>' + mv(p + 1)); } else row(no(p) + mv(p) + mv(p + 1));
+    }
+    if (max % 2 === 0) { const e = tried(max); if (e) row(no(max) + e); }
     return '<h3 class="mlh">Moves' + (t.length ? ', with your wrong tries' : '') + '</h3><ol class="ml" id="ml" tabindex="0" aria-label="Moves of the game">' + out + '</ol>';
   }
+  // Every stop in order: { p: ply } for a position, { p, t } for a wrong try made in that position.
   function walker(o) {
-    let cur = o.at;
-    const draw = tr => {
-      const m = R.moves[cur - 1], t = tr === undefined ? null : R.tries[tr];
+    const tr = R.tries || [], stops = []; for (let p = o.min; p <= o.at; p++) { stops.push({ p: p }); tr.forEach((x, i) => { if (x.ply === p) stops.push({ p: p, t: i }); }); }
+    let n = stops.findIndex(s => s.p === o.at), note = null;
+    const draw = () => {
+      const s = stops[n], cur = s.p, m = R.moves[cur - 1], t = s.t === undefined ? null : tr[s.t];
       $('#wt').textContent = t ? 'Move ' + moveNo(t.ply + 1) + ': ' + (t.kind === 'dark' ? 'you tried ' : 'you played it back as ') + t.name : cur > o.min ? (cur === o.at ? (o.now || 'The board now') + ', after ' : 'Move ' + moveNo(cur) + ', ' + (m.color === 'w' ? 'White: ' : 'Black: ')) + m.san : o.min ? 'Before the lights went out' : 'The start of the game';
-      const note = $('#wn'); if (note) note.textContent = t ? t.why : '';
-      $('#wb').innerHTML = board(R.boards[cur], { bad: t && t.to ? [t.to] : [], mark: t ? (t.from ? [t.from] : []) : cur === o.at && o.diff.length ? o.diff : cur > o.min ? [m.from, m.to] : [], alt: 'The real board' });
-      const sl = $('#sl'); if (sl) { sl.value = cur; sl.setAttribute('aria-valuetext', $('#wt').textContent); }
-      const l = $('#ml'); if (l) { l.querySelectorAll('button').forEach(b => { if (tr === undefined ? +b.dataset.p === cur : +b.dataset.t === tr) { b.setAttribute('aria-current', 'true'); const y = b.offsetTop - l.offsetTop; if (y < l.scrollTop || y > l.scrollTop + l.clientHeight - 48) l.scrollTop = y - l.clientHeight / 2; } else b.removeAttribute('aria-current'); }); }
+      $('#wn').textContent = t ? t.why : note ? note.text : '';
+      $('#wb').innerHTML = board(R.boards[cur], { bad: t && t.to ? [t.to] : [], ring: note && note.sq ? [note.sq] : [], mark: t ? (t.from ? [t.from] : []) : cur === o.at && o.diff.length && !note ? o.diff : cur > o.min ? [m.from, m.to] : [], alt: 'The real board' });
+      const sl = $('#sl'); if (sl) { sl.value = cur; sl.setAttribute('aria-valuetext', $('#wt').textContent); $('#bk').disabled = n === 0; $('#fw').disabled = n === stops.length - 1; }
+      const l = $('#ml'); if (!l) return; let on_ = null;
+      l.querySelectorAll('button').forEach(b => { const hit = t ? +b.dataset.t === s.t : b.dataset.p && +b.dataset.p === cur; if (hit) { b.setAttribute('aria-current', 'true'); on_ = b; } else b.removeAttribute('aria-current'); });
+      if (!on_) { l.scrollTop = 0; if (l.contains(document.activeElement)) l.focus({ preventScroll: true }); return; }
+      if (on_.offsetTop < l.scrollTop + 8 || on_.offsetTop + on_.offsetHeight > l.scrollTop + l.clientHeight - 8) l.scrollTop = on_.offsetTop - (l.clientHeight - on_.offsetHeight) / 2;
+      if (l.contains(document.activeElement)) on_.focus({ preventScroll: true });      // the focus ring moves along with the highlight
     };
-    const go = p => { cur = Math.max(o.min, Math.min(o.at, p)); draw(); };
-    if ($('#sl')) { $('#sl').addEventListener('input', e => go(+e.target.value)); $('#bk').onclick = () => go(cur - 1); $('#fw').onclick = () => go(cur + 1); }
-    app.querySelectorAll('#ml [data-p]').forEach(b => { b.onclick = () => go(+b.dataset.p); });
-    app.querySelectorAll('#ml [data-t]').forEach(b => { b.onclick = () => { cur = R.tries[+b.dataset.t].ply; draw(+b.dataset.t); say($('#wt').textContent + '. ' + R.tries[+b.dataset.t].why); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'nearest' }); }; });
-    keys = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || document.activeElement === $('#sl')) return; e.preventDefault(); go(cur + d); };
-    draw(); return go;
+    const to = (k, w) => { n = Math.max(0, Math.min(stops.length - 1, k)); note = w || null; draw(); }, ply = (p, w) => to(stops.findIndex(s => s.p === Math.max(o.min, Math.min(o.at, p)) && s.t === undefined), w);
+    if ($('#sl')) { $('#sl').addEventListener('input', e => ply(+e.target.value)); $('#bk').onclick = () => to(n - 1); $('#fw').onclick = () => to(n + 1); }
+    app.querySelectorAll('#ml [data-p]').forEach(b => { b.onclick = () => ply(+b.dataset.p); });
+    app.querySelectorAll('#ml [data-t]').forEach(b => { b.onclick = () => { to(stops.findIndex(s => s.t === +b.dataset.t)); say($('#wt').textContent + '. ' + $('#wn').textContent); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'nearest' }); }; });
+    keys = e => { const el = document.activeElement, inList = $('#ml') && $('#ml').contains(el), d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: inList ? -1 : 0, ArrowDown: inList ? 1 : 0 }[e.key]; if (!d) return; e.preventDefault(); to(n + d); };
+    draw();
+    // Jump to a missed question: the move that changed it, or the position it was about, with its square ringed.
+    return x => ply(x.ply || x.q.at || x.at, { text: fact(x.q), sq: x.q.kind === 'what' ? x.q.sq : x.ply && x.stale ? null : x.q.truth === 'captured' ? null : x.q.truth });
   }
 
   /* ---------- result: the break ---------- */
@@ -367,11 +389,11 @@
       '<section class="cmp"><div class="w"><h2>' + (diff.length ? 'What you saw and what was there' : 'Walk back through the game') + '</h2><div class="two"' + (diff.length ? '' : ' style="grid-template-columns:minmax(0,480px)"') + '>' +
       (diff.length ? '<div><h3>Your picture at move ' + moveNo(at) + '</h3>' + board(mine, { mark: diff, alt: 'Your picture. It differs on ' + diff.join(', ') }) + '</div>' : '') +
       '<div><h3 id="wt"></h3><div id="wb"></div></div></div><p class="wn" id="wn" role="status"></p>' + walkBar(R.start, at) + (at > R.start ? moveList(R.start, at) : '') +
-      (W.length ? '<ol class="miss">' + W.map((x, i) => '<li><p>' + x.text + '</p>' + (x.ply ? '<button data-j="' + i + '">Show me move ' + moveNo(x.ply) + '</button>' : '') + '</li>').join('') + '</ol>' : '') + '</div></section>' +
+      (W.length ? '<h3 class="mlh">Questions you missed</h3><ol class="miss">' + W.map(missCard).join('') + '</ol>' : '') + '</div></section>' +
       '<section class="next w"><h2>What now?</h2>' + (fix ? repairCard(fix) : '') + '<div class="row">' + (at > R.start && !R.rebuilt ? '<button class="go" id="pb">Play the whole game back on the board</button>' : '') + (!play && br ? '<button class="go" id="re">Try again from just before the break</button>' : '') + (play && db.game && !R.outcome ? '<button class="go" id="rs">Go on with this game</button>' : '') + (play ? '<button id="pl">Play another</button>' : '<button' + (br ? '' : ' class="go"') + ' id="pl">Now play the computer blind</button>') + (R.daily && R.strip.length ? '<button id="cp">Copy my result</button>' : '') + '<button class="plain" id="hm2">Home</button></div></section>');
     const go = walker({ min: R.start, at: at, diff: diff, now: 'The real board at move ' + moveNo(at) });
     if (db.voice || free()) { lastSaid = big + ' ' + h + '. ' + lead; V.speak(lastSaid); } on('#hm,#hm2', home);
-    on('[data-j]', e => { go(W[+e.dataset.j].ply); say($('#wt').textContent); $('#wt').scrollIntoView({ block: 'center' }); });
+    on('[data-j]', e => { go(W[+e.dataset.j]); say($('#wt').textContent); $('#wt').scrollIntoView({ block: 'center' }); });
     const gi = R.gi, from = R.start; on('#re', () => follow(gi, Math.max(0, from, 2 * Math.floor((br.ply - 1) / 2) - 2), false)); on('#pb', () => rebuild(R.start, at, { bar: 'The whole game', title: 'Play the game back', skip: 'Skip', go: 'Back to the result', quit: () => result(at, broke), then: b => { R.rebuilt = b; result(at, broke); } })); on('#rs', resume); on('#pl', () => blindIntro(3));
     on('#cp', e => { const t = 'Blind Chess, ' + today() + ': I held ' + plural(n, 'move') + (R.aid === 'none' ? ' with nothing on screen' : R.aid === 'grid' ? ' with an empty board' : ' with a frozen board') + (R.entry ? '. ' : ', in practice. ') + strip; const ok = () => { e.textContent = 'Copied'; }, no = () => { const p = document.createElement('p'); p.textContent = t; e.replaceWith(p); }; try { navigator.clipboard.writeText(t).then(ok, no); } catch (x) { no(); } });
   }
@@ -388,11 +410,11 @@
   function myTurn(note) {
     busy = false; P = { piece: 'p', file: '', rank: '' }; const sh = shown(), last = R.moves[R.moves.length - 1], left = R.len - (R.moves.length - R.last) / 2;
     view('<div class="stage">' + bar(plural(left, 'move') + ' to go in the dark', 100 * (1 - left / R.len)) + '<div class="duo play' + (sh ? '' : ' solo') + '">' + sh + '<div>' +
-      (last ? '<p class="soft">Black played</p><div class="said" role="heading" aria-level="1" data-focus>' + last.san + '</div><p class="words">' + cap(words(last)) + '</p>' : '<div class="said" role="heading" aria-level="1" data-focus>Your move</div><p class="words">Pick a piece, then a square.</p>') +
-      '<div class="msg" id="msg" role="status"></div><div class="pad" id="pad"><div class="pcs">' + 'pnbrqk'.split('').map(p => '<button data-p="' + p + '" aria-label="' + cap(NAME[p]) + '" aria-pressed="false">' + pic('w' + p.toUpperCase()) + '</button>').join('') + '</div><div>' + [...FILES].map(f => '<button data-f="' + f + '" aria-pressed="false">' + f + '</button>').join('') + '</div><div>' + [1, 2, 3, 4, 5, 6, 7, 8].map(r => '<button data-r="' + r + '" aria-pressed="false">' + r + '</button>').join('') + '</div><div class="act"><button data-c="O-O" aria-label="Castle king side">O-O</button><button data-c="O-O-O" aria-label="Castle queen side">O-O-O</button><button class="go" id="mv">Play</button></div></div><p class="heard" id="heard"></p></div></div></div>', true, padKeys, { answer: heardMove });
-    if (note) $('#msg').textContent = note;
+      (last ? '<p class="soft">Black played</p><div class="said" role="heading" aria-level="1" data-focus>' + last.san + '</div><p class="words">' + cap(words(last)) + '</p>' : '<div class="said" role="heading" aria-level="1" data-focus>Your move</div><p class="words">Pick a piece, then the square it lands on.</p>') +
+      '<div class="msg" id="msg" role="status"></div><div class="pad" id="pad"><div class="pcs">' + 'pnbrqk'.split('').map(p => '<button data-p="' + p + '" aria-label="' + cap(NAME[p]) + '" aria-pressed="false">' + pic('w' + p.toUpperCase()) + '</button>').join('') + '</div><div>' + [...FILES].map(f => '<button data-f="' + f + '" aria-pressed="false">' + f + '</button>').join('') + '</div><div>' + [1, 2, 3, 4, 5, 6, 7, 8].map(r => '<button data-r="' + r + '" aria-pressed="false">' + r + '</button>').join('') + '</div><div class="act"><button data-c="O-O" aria-label="Castle king side">O-O</button><button data-c="O-O-O" aria-label="Castle queen side">O-O-O</button><button id="tk" aria-pressed="false" aria-label="Takes">x</button><button class="go" id="mv">Play</button></div></div><p class="heard" id="heard"></p></div></div></div>', true, padKeys, { answer: heardMove });
+    if (note || !R.moves.some(m => m.color === 'w' && m.captured)) $('#msg').textContent = note || 'To take with a pawn, tap its file, x, then the square: e x f 4.';
     if (last) { say('Black, ' + words(last)); speak(words(last)); }
-    on('[data-p]', e => set('piece', e.dataset.p)); on('[data-f]', e => set('file', e.dataset.f)); on('[data-r]', e => set('rank', e.dataset.r)); on('[data-c]', e => tryMove(e.dataset.c)); on('#mv', () => tryMove()); on('#quit', stopGame); pad();
+    on('[data-p]', e => set('piece', e.dataset.p)); on('[data-f]', e => set('file', e.dataset.f)); on('[data-r]', e => set('rank', e.dataset.r)); on('[data-c]', e => tryMove(e.dataset.c)); $('#tk').onclick = takes; on('#mv', () => tryMove()); on('#quit', stopGame); pad();
   }
   /* A spoken move waits three seconds, so a misheard one can be called off. */
   let countT = null, waiting = null;
@@ -403,19 +425,22 @@
       if (cmd === 'cancel' || !V.movey(t) && V.yesno(t) === false) { stopCount(); $('#msg').textContent = 'Not played.'; V.speak('Cancelled.'); return true; }
       if (cmd === 'next' || !V.movey(t) && V.yesno(t) === true) { const m = waiting; stopCount(); played(m); return true; }
     }
-    const got = V.move(t).map(x => BC.moves.parse(R.game, x)), hit = got.find(g => g.move), two = got.find(g => g.ambiguous);
+    const cand = V.move(t), got = cand.map(x => BC.moves.parse(R.game, x)), hit = got.find(g => g.move), two = got.find(g => g.ambiguous);
     if (hit) { stopCount(); waiting = hit.move; let n = 3; const m = hit.move;
       const paint = () => { $('#msg').innerHTML = 'Heard ' + m.san + '. Playing in <span class="count">' + n + '</span><span class="row" style="margin-top:6px"><button id="cno">Cancel</button><button id="cyes">Play now</button></span>'; $('#cno').onclick = () => { stopCount(); $('#msg').textContent = 'Not played.'; }; $('#cyes').onclick = () => { stopCount(); played(m); }; };
       paint(); V.speak(words(m)); countT = setInterval(() => { if (--n) $('.count').textContent = n; else { stopCount(); played(m); } }, 1000); return true; }
     if (two) { const q = 'More than one ' + NAME[two.piece] + ' can go to ' + two.to + '. Say where it comes from.'; $('#msg').textContent = q; V.speak(q); return true; }
     if (cmd || !V.movey(t)) return false;
-    V.heard($('#heard'), t, false); const no = got.find(g => g.illegal); if (no) { R.slips++; if (no.illegal === 'castle') logTry('k', /long|queen/i.test(t) ? 'O-O-O' : 'O-O', 'castle'); else logTry(no.piece, no.to, no.illegal === 'check' ? 'check' : 'cant'); V.speak('Not possible here.'); $('#msg').textContent = 'That move isn’t possible here.'; return true; }
+    V.heard($('#heard'), t, false); const no = got.find(g => g.illegal); if (no) { R.slips++; if (no.illegal === 'castle') logTry('k', /long|queen/i.test(t) ? 'O-O-O' : 'O-O', 'castle'); else { const c = cand[got.indexOf(no)]; logTry(no.piece, no.to, no.illegal === 'check' ? 'check' : 'cant', { x: /x/.test(c), from: /^[a-h]x/.test(c) ? c[0] : '' }); } V.speak('Not possible here.'); $('#msg').textContent = 'That move isn’t possible here.'; return true; }
     return false;
   }
   function set(k, v) { stopCount(); P[k] = v; $('#msg').textContent = ''; pad(); }
+  // e, x, f, 4: with a pawn, the file tapped before x is the one it comes from.
+  function takes() { stopCount(); if (busy) return; if (P.x) { P.x = false; P.from = ''; } else { P.x = true; if (P.piece === 'p' && P.file && !P.rank) { P.from = P.file; P.file = ''; } } $('#msg').textContent = ''; pad(); }
   function pad() {
     app.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === P.piece)); app.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === P.file)); app.querySelectorAll('[data-r]').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === P.rank));
-    if ($('#mv')) $('#mv').textContent = 'Play ' + (P.file || P.rank ? (P.piece === 'p' ? '' : P.piece.toUpperCase()) + (P.file || '·') + (P.rank || '·') : '');
+    if ($('#mv')) $('#mv').textContent = 'Play ' + (P.file || P.rank || P.x ? (P.piece === 'p' ? '' : P.piece.toUpperCase()) + (P.from || '') + (P.x ? 'x' : '') + (P.file || '·') + (P.rank || '·') : '');
+    if ($('#tk')) $('#tk').setAttribute('aria-pressed', !!P.x);
   }
   function padKeys(e) {
     const k = e.key; if (!$('#mv') || busy || e.repeat) return;
@@ -423,7 +448,7 @@
     if (P.eq && /^[nbrq]$/i.test(k)) { P.eq = false; P.promo = k.toLowerCase(); }
     else if (k === '=') P.eq = true;
     else if (/^[1-8]$/.test(k)) set('rank', k); else if (/^[a-h]$/.test(k)) set('file', k); else if (/^[nrqkNBRQKP]$/.test(k)) set('piece', k.toLowerCase());
-    else if (k === 'Backspace') clearPad();
+    else if (k === 'x' || k === 'X') takes(); else if (k === 'Backspace') clearPad();
     else if (k === 'Enter' && P.file && P.rank && !own) { if (settled()) tryMove(); } else return;
     e.preventDefault();
   }
@@ -435,20 +460,28 @@
     if (!castle && P.piece === 'k' && (to === 'g1' || to === 'c1')) { const w = to === 'g1' ? 'O-O' : 'O-O-O'; if (!all.some(m => m.piece === 'k' && m.to === to && !/[kq]/.test(m.flags)) && all.some(m => m.san.replace(/[+#]/, '') === w)) castle = w; }
     if (castle) { const m = all.find(x => x.san.replace(/[+#]/, '') === castle); return m ? played(m) : slip('You can’t castle ' + (castle === 'O-O' ? 'king side' : 'queen side') + ' here.', 'k', castle, 'castle'); }
     if (!P.file || !P.rank) { $('#msg').textContent = 'Choose a file (a to h) and a rank (1 to 8).'; return; }
-    const fits = m => m.piece === P.piece && m.to === to && !(P.piece === 'k' && /[kq]/.test(m.flags)), ms = all.filter(fits);
-    if (!ms.length) { const chk = R.game.moves({ verbose: true, legal: false }).some(fits); return slip(chk ? 'That would leave your king in check.' : 'A ' + NAME[P.piece] + ' can’t go to ' + to + '. Look again at your picture.', P.piece, to, chk ? 'check' : 'cant'); }
+    const fits = m => m.piece === P.piece && m.to === to && (!P.x || m.captured) && (!P.from || m.from[0] === P.from) && !(P.piece === 'k' && /[kq]/.test(m.flags)), ms = all.filter(fits);
+    if (!ms.length) { const chk = R.game.moves({ verbose: true, legal: false }).some(fits); return slip(chk ? 'That would leave your king in check.' : P.x ? 'You can’t take on ' + to + ' with ' + (P.from ? 'the ' + P.from + ' pawn' : 'a ' + NAME[P.piece]) + '. Look again at your picture.' : P.piece === 'p' ? 'No pawn can move to ' + to + '. To take with a pawn, tap its file, x, then the square: e x f 4.' : 'A ' + NAME[P.piece] + ' can’t go to ' + to + '. Look again at your picture.', P.piece, to, chk ? 'check' : 'cant', { x: P.x, from: P.from }); }
     const pick = m => { const pr = ms.filter(x => x.from === m.from && x.promotion); if (!pr.length) return played(m); const want = pr.find(x => x.promotion === P.promo); if (want) return played(want); choose('Your pawn becomes a', 'qrbn'.split('').map(t => [cap(NAME[t]), () => played(pr.find(x => x.promotion === t))])); };
     const froms = [...new Set(ms.map(m => m.from))];
     if (froms.length === 1) return pick(ms[0]);
     choose('More than one ' + NAME[P.piece] + ' can go to ' + to + '. Which?', froms.map(f => ['From ' + f, () => pick(ms.find(m => m.from === f))]));
   }
-  function slip(t, piece, to, why) { R.slips++; logTry(piece, to, why); clearPad(); $('#msg').textContent = t; }
-  function logTry(piece, to, why) {
+  function slip(t, piece, to, why, o) { R.slips++; logTry(piece, to, why, o); clearPad(); $('#msg').textContent = t; }
+  function logTry(piece, to, why, o) {
+    o = o || {};
     const b = R.boards[R.moves.length], c = why === 'castle', sq = c ? (to === 'O-O' ? 'g1' : 'c1') : to;
-    R.tries.push({ ply: R.moves.length, kind: 'dark', name: c ? to : (piece === 'p' ? '' : piece.toUpperCase()) + to, from: c ? find(b, 'e1') : null, to: sq, why: c ? 'Castling wasn’t possible here.' : why === 'check' ? 'It would have left your king in check.' : whyNot(b, piece, to) });
+    R.tries.push({ ply: R.moves.length, kind: 'dark', name: c ? to : (piece === 'p' ? '' : piece.toUpperCase()) + (o.from || '') + (o.x ? 'x' : '') + to, from: c ? find(b, 'e1') : null, to: sq, why: c ? 'Castling wasn’t possible here.' : why === 'check' ? 'It would have left your king in check.' : whyNot(b, piece, to, o) });
   }
   // Say what was really in the way, from the true board.
-  function whyNot(b, piece, to) {
+  // A black piece that stood on a square and has gone: the usual reason for a capture that can't be played.
+  function goneFrom(sq) {
+    const p = R.moves.length; let k = p; if (R.boards[p][sq]) return ''; while (k > 0 && !(R.boards[k][sq] && R.boards[k][sq].p[0] === 'b')) k--;
+    if (k <= R.start) if (!(R.boards[k][sq] && R.boards[k][sq].p[0] === 'b')) return '';
+    const m = R.moves[k]; return 'There was nothing on ' + sq + ' to take: the ' + label(R.boards[k][sq].p) + (m.color === 'b' ? ' left on move ' + moveNo(k + 1) + ' with ' + m.san + '.' : ' was taken there on move ' + moveNo(k + 1) + '.');
+  }
+  function whyNot(b, piece, to, o) {
+    if (o.x && !b[to]) return goneFrom(to) || 'There was nothing on ' + to + ' to take.';
     if (b[to] && b[to].p[0] === 'w') return 'Your own ' + NAME[b[to].p[1].toLowerCase()] + ' stood on ' + to + '.';
     const x = s => FILES.indexOf(s[0]), y = s => +s[1], all = Object.keys(b).filter(s => b[s].p === 'w' + piece.toUpperCase());
     if (!all.length) return 'You had no ' + NAME[piece] + ' left.';
@@ -457,7 +490,14 @@
       if (!(line && piece !== 'b' || diag && piece !== 'r')) continue;
       for (let i = 1, n = Math.max(Math.abs(dx), Math.abs(dy)); i < n; i++) { const q = FILES[x(s) + i * Math.sign(dx)] + (y(s) + i * Math.sign(dy)); if (b[q]) return 'The ' + label(b[q].p) + ' on ' + q + ' was in the way of your ' + NAME[piece] + ' on ' + s + '.'; }
     }
-    if (piece === 'p') { const up = all.find(s => s[0] === to[0] && y(s) < y(to)); if (b[to]) return 'The ' + label(b[to].p) + ' stood on ' + to + ', and no pawn could take it.'; return up ? 'Your pawn on that file was on ' + up + '.' : 'You had no pawn on the ' + to[0] + ' file behind ' + to + '.'; }
+    if (piece === 'p') {
+      if (b[to]) { const near = all.filter(s => Math.abs(x(s) - x(to)) === 1); return 'The ' + label(b[to].p) + ' stood on ' + to + '. ' + (near.length ? 'Only a pawn one step diagonally behind it could take, and yours were on ' + near.join(' and ') + '.' : 'You had no pawn next to that file to take it.'); }
+      if (o.x) return 'No pawn could take there.';
+      const file = all.filter(s => s[0] === to[0] && y(s) < y(to)).sort((p, q) => y(q) - y(p)), up = file[0], could = all.some(s => Math.abs(x(s) - x(to)) === 1 && y(s) === y(to) - 1), then = could && goneFrom(to) ? ' ' + goneFrom(to) : '';
+      if (!up) return 'You had no pawn on the ' + to[0] + ' file behind ' + to + '.' + then;
+      const front = up[0] + (y(up) + 1);
+      return (b[front] ? 'Your pawn on ' + up + ' was blocked by ' + (b[front].p[0] === 'w' ? 'your own ' + NAME[b[front].p[1].toLowerCase()] : 'the ' + label(b[front].p)) + ' on ' + front + '.' : 'Your pawn on ' + up + ' was too far away.') + then;
+    }
     return 'Your ' + NAME[piece] + (all.length > 1 ? 's were on ' + all.join(' and ') : ' was on ' + all[0]) + '.';
   }
   function played(m) {
@@ -476,15 +516,17 @@
   const playBack = () => { const ask = b => { R.back = b || null; check(R.last, R.moves.length); }; return { bar: 'Play it back', title: 'Play what was just played', skip: 'Skip', go: 'Now the questions', quit: () => ask(null), then: ask }; };
   // Stopping in the dark still ends with the board and the questions, for the moves played so far.
   function stopGame() { if (R.moves.length === R.last) return finish(false); R.stopping = true; stopCount(); rebuild(R.last, R.moves.length, playBack()); }
-  function stretchDone() {
-    const at = R.checkAt, W = R.wrongAll.filter(x => x.at === at), good = R.ans.length - W.length, old = R.len;
-    R.len = R.passed ? Math.min(20, old + (W.length ? 0 : old < 5 ? 1 : 2)) : Math.max(1, old - 1);
+  function stretchDone(again) {
+    const at = R.checkAt, W = R.wrongAll.filter(x => x.at === at), good = R.ans.length - W.length, open_ = W.filter(x => !x.fixed); if (!again) R.oldLen = R.len; const old = R.oldLen;
+    if (!again) R.len = R.passed ? Math.min(20, old + (W.length ? 0 : old < 5 ? 1 : 2)) : Math.max(1, old - 1);
     const go = () => { R.start = R.last = R.frozen = at; lightsOut(myTurn); };
     const b = R.back, say_ = (R.len > old ? 'Next stretch is longer: ' : R.len < old ? 'Next stretch is shorter: ' : 'Next stretch: ') + plural(R.len, 'move') + '.';
-    view('<div class="stage"><div class="bar"><span>After move ' + moveNo(at) + '</span><span class="right"><span id="vslot"></span><button class="plain" id="quit">Stop and see the result</button></span></div><div class="duo review top"><div><h3 id="wt"></h3><div id="wb"></div>' + walkBar(0, at) + '<p class="wn" id="wn" role="status"></p></div><div><h2 data-focus>' + good + ' of ' + R.ans.length + ' right</h2>' + (b ? '<p style="margin-top:8px">You played back ' + b.first + ' of ' + plural(b.total, 'move') + ' right first time.</p>' : '') + '<div class="row" style="margin:14px 0"><button class="go big" id="out">Turn the lights out</button><p style="flex:1 1 200px">' + say_ + ' Take a good look first.</p></div>' + moveList(0, at) +
-      (W.length ? '<h3 class="mlh">What you lost track of</h3><ul class="miss">' + W.map((x, i) => '<li><p>' + x.text + '</p>' + (x.ply ? '<button data-j="' + i + '">Show me move ' + moveNo(x.ply) + '</button>' : '') + '</li>').join('') + '</ul>' : '') + '</div></div></div>', false, null, { next: go });
-    const jump = walker({ min: 0, at: at, diff: W.filter(x => !x.q.at).map(x => x.q.kind === 'what' ? x.q.sq : x.q.truth).filter(x => x !== 'captured') }); on('[data-j]', e => { jump(W[+e.dataset.j].ply); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'start' }); });
-    speak(good + ' of ' + R.ans.length + ' right. ' + W.map(x => fact(x.q)).join(' ') + ' Say ready for the next stretch.'); keep(at); on('#out', go); on('#quit', () => finish(false));
+    view('<div class="stage"><div class="bar"><span>After move ' + moveNo(at) + '</span><span class="right"><span id="vslot"></span><button class="plain" id="quit">See the result</button></span></div><div class="duo review top sync"><div class="side"><h3 id="wt"></h3><div id="wb"></div>' + walkBar(0, at) + '<p class="wn" id="wn" role="status"></p></div><div><h2 data-focus>' + good + ' of ' + R.ans.length + ' right</h2>' + (b ? '<p style="margin-top:8px">You played back ' + b.first + ' of ' + plural(b.total, 'move') + ' right first time.</p>' : '') +
+      (W.length ? '<h3 class="mlh">' + (W.length === 1 ? 'The one you missed' : 'The ' + W.length + ' you missed') + '</h3><ul class="miss">' + W.map(missCard).join('') + '</ul>' + (open_.length ? '<button id="fx" style="margin-top:12px">Ask me ' + (open_.length === 1 ? 'that one' : 'those') + ' again</button>' : '') : '<p style="margin-top:8px">Your picture matched the board.</p>') +
+      (good ? '<details class="okans"><summary>' + (good === 1 ? 'The one you got right' : 'The ' + good + ' you got right') + '</summary><ul>' + R.ans.filter(x => x.ok).map(x => '<li>✓ ' + x.q.text + ' <b>' + (x.q.kind === 'what' ? cap(said(x.q, x.v)) : said(x.q, x.v)) + '</b></li>').join('') + '</ul></details>' : '') +
+      '<div class="row" style="margin:18px 0"><button class="go big" id="out">Turn the lights out</button><p style="flex:1 1 200px">' + say_ + ' Take a good look first.</p></div>' + moveList(0, at) + '</div></div></div>', false, null, { next: go });
+    const jump = walker({ min: 0, at: at, diff: W.filter(x => !x.q.at).map(x => x.q.kind === 'what' ? x.q.sq : x.q.truth).filter(x => x !== 'captured') }); on('#fx', () => fixMisses(open_)); on('[data-j]', e => { jump(W[+e.dataset.j]); if (innerWidth < 800) $('#wt').scrollIntoView({ block: 'start' }); });
+    if (!again) speak(good + ' of ' + R.ans.length + ' right. ' + W.map(x => fact(x.q)).join(' ') + ' Say ready for the next stretch.'); keep(at); on('#out', go); on('#quit', () => finish(false));
   }
   // The game is saved each time the lights come on, so it can be finished another day.
   function keep(at) { refresh(); db.game = { moves: R.moves.slice(0, at).map(m => m.san), len: R.len, slips: R.slips, strip: R.strip, tries: R.tries, aid: R.aid, level: R.level }; R.kept = save(); }

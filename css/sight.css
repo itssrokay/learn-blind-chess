@@ -90,7 +90,7 @@ footer{background:var(--ink);color:#fbd9c8;padding:28px 0;font-size:.95rem}foote
 .pad button{padding:0;min-height:46px;border-color:#4d8f8b;font-size:1.15rem}
 .pad .pcs button{background:#8fc4bc;border-color:#8fc4bc;height:50px;position:relative}.pad .pcs svg{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px)}
 .pad [aria-pressed=true]{background:var(--sun)!important;border-color:var(--sun);color:var(--ink)}
-.pad .act{grid-template-columns:1fr 1fr 2fr}
+.pad .act{grid-template-columns:1fr 1.1fr .8fr 2fr}
 
 /* result */
 .res{padding-block:18px 64px}
@@ -175,3 +175,12 @@ input[type=range]{width:100%;height:44px;accent-color:var(--hot-lo)}
 @media(max-width:800px){.duo.review,.duo.review.top{grid-template-columns:minmax(0,1fr)}.duo.review>div:first-child{width:100%;max-width:max(260px,min(100%,calc(100svh - 330px)));margin-inline:auto}.duo.review .msg{min-height:1.5em}}
 @media(max-height:500px) and (min-width:560px){.duo.review,.duo.review.top{grid-template-columns:calc(100svh - 70px) minmax(0,1fr);align-content:start}}
 .review .ml{max-height:236px}.review .mlh{margin-top:14px}
+
+.miss .card{display:block}.miss .card dl{display:flex;flex-wrap:wrap;gap:4px 28px;margin:8px 0}.miss .card dt{font-size:.95rem}.miss .card dd{margin:0;font-weight:800;font-size:1.15rem}
+.miss .card dl div:first-child dd{color:#8c1d18}.miss .card dl div:last-child dd{color:#16603a}.miss .card.ok dl div:first-child{display:none}
+.miss .card>button{margin-top:10px}.review .miss .card>button{min-height:44px}
+.okans{margin-top:14px}.okans summary{cursor:pointer;font-weight:700;padding:10px 0;min-height:44px}.okans li{padding:3px 0}
+.walk button:disabled{opacity:.4;cursor:default}
+/* The board stays beside whatever is being read; on a phone the move list sits right under it. */
+@media (min-width:801px) and (min-height:700px){.sync .side{position:sticky;top:10px;align-self:start}}
+@media (max-width:800px) and (min-height:501px){.duo.review.top.sync{display:flex;flex-direction:column;align-items:stretch;gap:0}.sync>div{display:contents}.sync #wb{width:100%;max-width:max(260px,min(100%,calc(100svh - 330px)))}.sync>div:last-child>*{order:2}.sync>div:last-child>h3.mlh:has(+.ml),.sync>div:last-child>.ml{order:1}.sync .ml{max-height:190px;flex:none}.sync h2{margin-top:22px}.sync #fx{align-self:flex-start}}
